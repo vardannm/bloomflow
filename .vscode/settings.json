@@ -1,0 +1,1 @@
+{"dart.flutterSdkPath": ".tools/flutter", "dart.env": {"PUB_CACHE": "${workspaceFolder}/.pub-cache", "GRADLE_USER_HOME": "${workspaceFolder}/.tools/gradle-cache"}, "files.exclude": {".tools": true, ".pub-cache": true}}

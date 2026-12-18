@@ -1,0 +1,1 @@
+{"version":"0.2.0","configurations":[{"name":"Bloom Flow • Browser preview","type":"dart","request":"launch","deviceId":"chrome","program":"lib/main.dart"}]}
