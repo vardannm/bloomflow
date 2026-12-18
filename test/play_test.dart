@@ -20,7 +20,11 @@ void main() {
         expect(t.takeException(), isNull);
       }
 
+      // A new player gets the tutorial first and can close it.
       await tap(find.byKey(const ValueKey('play')));
+      expect(find.text('Bend the light'), findsOneWidget);
+      await tap(find.byTooltip('Close tutorial'));
+      expect(find.text('Level 1'), findsOneWidget);
       expect(find.text('Undo'), findsNothing);
       expect(t.getTopRight(find.text('Par')).dx, closeTo(368, 1));
       expect(

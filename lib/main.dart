@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'audio.dart';
 import 'celebration.dart';
 import 'board.dart';
@@ -10,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'progress.dart';
 import 'menus.dart';
 import 'pond.dart';
+import 'tutorial.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -51,7 +51,8 @@ class Garden extends StatefulWidget {
   State<Garden> createState() => _GardenState();
 }
 
-class _GardenState extends State<Garden> with TickerProviderStateMixin {
+class _GardenState extends State<Garden>
+    with TickerProviderStateMixin, Playback<Garden> {
   int index = 0, moves = 0;
   int? hint;
   late final p = widget.progress ?? Progress();
@@ -150,71 +151,23 @@ class _GardenState extends State<Garden> with TickerProviderStateMixin {
     });
   }
 
+  @override
   Grove get l => groves[index];
+  @override
   Position state = groves.first.start;
+  @override
+  GardenAudio? get audio => widget.audio;
 
-  late final pulse = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1400),
-  )..repeat();
-  late final growth = List.generate(
-    groves.map((g) => g.flowers.length).reduce(math.max),
-    (_) => AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1060),
-      value: 1,
-    ),
-  );
   late final celebration = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 2350),
   );
-  // Plays the latest move: 0 when it starts, 1 when every stream has arrived.
-  late final flow = AnimationController(vsync: this, value: 1)
-    ..addListener(advance)
-    ..addStatusListener((status) {
-      if (status == AnimationStatus.completed) arrive();
-    });
-  late Motion motion = Motion.still(l, state);
-  // Flowers that bloomed on this move but whose streams are still flowing.
-  final pending = <int>{};
-  // The move won, and the celebration waits for the streams to finish.
-  bool waiting = false;
-  static const cellTime = 40, longestMove = 650;
-
-  // Opens each flower once both streams have flowed to it.
-  void advance() {
-    final t = flow.value * motion.end;
-    for (final k in [...pending]) {
-      if (t < (motion.blooms[k] ?? 0)) continue;
-      pending.remove(k);
-      growth[k].forward(from: 0);
-      if (!l.won(state)) {
-        widget.audio?.play(Cue.bloom);
-        HapticFeedback.lightImpact();
-      }
-    }
-  }
-
-  void arrive() {
-    for (final k in pending) {
-      growth[k].forward(from: 0);
-    }
-    pending.clear();
-    if (!waiting) return;
-    waiting = false;
-    celebration.forward(from: 0);
-    widget.audio?.play(Cue.finish);
-    HapticFeedback.mediumImpact();
-  }
+  @override
+  void finished({required bool instant}) =>
+      instant ? celebration.value = 1 : celebration.forward(from: 0);
 
   @override
   void dispose() {
-    flow.dispose();
-    pulse.dispose();
-    for (final controller in growth) {
-      controller.dispose();
-    }
     celebration.dispose();
     widget.audio?.dispose();
     super.dispose();
@@ -236,13 +189,7 @@ class _GardenState extends State<Garden> with TickerProviderStateMixin {
       state = l.play(state, action);
     }
     hint = null;
-    for (final controller in growth) {
-      controller.value = 1;
-    }
-    pending.clear();
-    waiting = false;
-    motion = Motion.still(l, state);
-    flow.value = 1;
+    settle();
     celebration.reset();
     if (reset) widget.audio?.play(Cue.reset);
     reward = 0;
@@ -251,53 +198,19 @@ class _GardenState extends State<Garden> with TickerProviderStateMixin {
 
   void turn(int i) {
     if (l.won(state)) return;
-    final reduce = MediaQuery.disableAnimationsOf(context);
     update(() {
       final previous = state;
       p.actions.add(i);
       moves++;
       hint = null;
-      // Finish showing the previous move first.
-      flow.value = 1;
+      flush();
       state = l.play(state, i);
-      final fresh = state.grown ^ previous.grown;
       final won = l.won(state);
       if (won) {
         stars = Progress.rate(l.par, moves, assisted: p.assisted);
         reward = p.finish(index, moves);
       }
-      final cue = i == l.phase
-          ? (state.night ? Cue.night : Cue.day)
-          : i < l.mirrors
-          ? Cue.mirror
-          : Cue.valve;
-      if (reduce) {
-        motion = Motion.still(l, state);
-        if (won) {
-          celebration.value = 1;
-          widget.audio?.play(Cue.finish);
-          HapticFeedback.mediumImpact();
-        } else if (fresh != 0) {
-          widget.audio?.play(Cue.bloom);
-          HapticFeedback.lightImpact();
-        } else {
-          widget.audio?.play(cue);
-        }
-      } else {
-        final sky = i == l.phase;
-        motion = Motion(l, previous, state, lead: sky ? 1.5 : 3);
-        for (int k = 0; k < l.flowers.length; k++) {
-          if (fresh & (1 << k) == 0) continue;
-          growth[k].value = 0;
-          pending.add(k);
-        }
-        waiting = won;
-        widget.audio?.play(cue);
-        flow.duration = Duration(
-          milliseconds: math.min(motion.end * cellTime, longestMove).round(),
-        );
-        flow.forward(from: 0);
-      }
+      show(previous, i);
       if (!won && p.guided) showHint();
     });
   }
@@ -306,22 +219,26 @@ class _GardenState extends State<Garden> with TickerProviderStateMixin {
     openLevels(context, p, start, index ~/ 6);
   }
 
-  void help() => showDialog<void>(
-    context: context,
-    builder: (ctx) => AlertDialog(
-      title: const Text('How to play'),
-      scrollable: true,
-      content: const Text(
-        'Turn gold mirrors to guide light and blue valves to steer water. Arrows show which way each stream travels. Rocks block both.\n\nA pink bud needs sunlight and water together. A lilac bud needs moonlight and water. Switch the sky from the second grove onward.\n\nOpen flowers let water through and split light into three paths. They stay open.\n\nDials joined by a vine always turn together: tapping either one turns both.\n\nPar is the shortest solution. Earn three stars at par, two within two extra moves or one for finishing. Improve your best to earn more coins.\n\nHint is free. A guide from the shop highlights every move for one grove until you finish or switch groves. Using either limits that attempt to two stars. Reset to try again without help.',
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(ctx),
-          child: const Text('Got it'),
-        ),
-      ],
-    ),
-  );
+  Future<void> tutorial({String finish = 'Got it'}) async {
+    await openTutorial(
+      context,
+      palette: palette,
+      audio: widget.audio,
+      finish: finish,
+    );
+    if (mounted) update(() => p.taught = true);
+  }
+
+  void help() => tutorial();
+
+  // New players learn the rules before their first grove.
+  void begin(int i) {
+    if (p.taught || p.best.isNotEmpty) return start(i);
+    tutorial(finish: 'Start playing').then((_) {
+      if (mounted) start(i);
+    });
+  }
+
   String get message {
     if (hint != null) {
       final step = hint == l.phase
@@ -342,70 +259,8 @@ class _GardenState extends State<Garden> with TickerProviderStateMixin {
         ][index % 4];
   }
 
-  // Screen-reader description of a mirror or valve: where it is, which way
-  // it slants and whether its stream currently reaches it.
-  String describe(int i, int at, FlowMap light, FlowMap water) {
-    final mirror = i < l.mirrors;
-    final slant = (state.bits >> i) & 1 == 1 ? 'down' : 'up';
-    final reached = (mirror ? light : water).paths.any((e) => e.$2 == at);
-    final other = l.partner(i);
-    final joined = other == null
-        ? ''
-        : ', joined by a vine to the ${other < l.mirrors ? "mirror" : "valve"} '
-              'at row ${l.controls[other] ~/ 10}, column ${l.controls[other] % 10}';
-    return '${mirror ? "Mirror" : "Valve"} at row ${at ~/ 10}, column ${at % 10}, '
-        'slanting $slant to the right'
-        '${reached ? ", ${mirror ? "lit" : "wet"}" : ""}'
-        '$joined'
-        '${hint == i ? ", suggested move" : ""}';
-  }
-
-  Widget board(double size) {
-    final unit = size / (l.n * 100 + pad * 2);
-    final light = motion.light, water = motion.water;
-    return SizedBox(
-      width: size,
-      height: size - (pad - topPad) * unit,
-      child: Stack(
-        children: [
-          Positioned.fill(
-            child: RepaintBoundary(
-              child: CustomPaint(
-                painter: GardenPainter(
-                  l,
-                  state,
-                  hint,
-                  MediaQuery.disableAnimationsOf(context)
-                      ? const AlwaysStoppedAnimation(0.0)
-                      : pulse,
-                  growth,
-                  palette.leaf,
-                  motion,
-                  flow,
-                ),
-              ),
-            ),
-          ),
-          for (final (i, p) in l.controls.indexed)
-            Positioned(
-              left: (pad + cell(p).dx - 50) * unit,
-              top: (topPad + cell(p).dy - 50) * unit,
-              width: 100 * unit,
-              height: 100 * unit,
-              child: Semantics(
-                button: true,
-                label: describe(i, p, light, water),
-                child: GestureDetector(
-                  key: ValueKey('tile$i'),
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => turn(i),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
+  Widget grove(double size) =>
+      board(size, leaf: palette.leaf, hint: hint, onTap: turn);
 
   Widget action(IconData icon, String title, VoidCallback? onTap) => Expanded(
     child: OutlinedButton.icon(
@@ -636,7 +491,7 @@ class _GardenState extends State<Garden> with TickerProviderStateMixin {
     if (!playing)
       return MainMenu(
         p: p,
-        start: start,
+        start: begin,
         help: help,
         toggleSound: settings,
         update: update,
@@ -678,7 +533,7 @@ class _GardenState extends State<Garden> with TickerProviderStateMixin {
                     children: [
                       inset(header(count)),
                       SizedBox(height: gap),
-                      if (!wide) board(size),
+                      if (!wide) grove(size),
                       if (!wide) SizedBox(height: gap * .5),
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 22),
@@ -698,7 +553,7 @@ class _GardenState extends State<Garden> with TickerProviderStateMixin {
                                   width: math.min(b.maxWidth - size, 420),
                                   child: panel,
                                 ),
-                                board(size),
+                                grove(size),
                               ],
                             )
                           : SizedBox(width: width, child: panel),
@@ -717,84 +572,5 @@ class _GardenState extends State<Garden> with TickerProviderStateMixin {
         ),
       ),
     );
-  }
-}
-
-class Sky extends CustomPainter {
-  final bool night;
-  final Palette palette;
-  Sky(this.night, this.palette);
-  @override
-  bool shouldRepaint(Sky old) => night != old.night || palette != old.palette;
-  @override
-  void paint(Canvas c, Size s) {
-    final r = Offset.zero & s;
-    c.drawRect(
-      r,
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          stops: const [.10, .42, .77],
-          colors: night
-              ? const [Color(0xff0d172e), Color(0xff594d78), Color(0xff071c2b)]
-              : [
-                  palette.sky,
-                  Color.lerp(palette.leaf, palette.horizon, .19)!,
-                  ink,
-                ],
-        ).createShader(r),
-    );
-    final rnd = math.Random(213);
-    final o = Offset(s.width * .86, s.height * .35);
-    c.drawCircle(
-      o,
-      112,
-      Paint()
-        ..shader = RadialGradient(
-          colors: [
-            (night ? violet : gold).withValues(alpha: .45),
-            Colors.transparent,
-          ],
-        ).createShader(Rect.fromCircle(center: o, radius: 112)),
-    );
-    for (int j = 0; j < 5; j++) {
-      final path = Path()..moveTo(0, s.height);
-      for (double x = 0; x <= s.width + 5; x += 4) {
-        final y =
-            s.height *
-                (.34 +
-                    j * .09 +
-                    .043 * math.sin(x * .017 + j) +
-                    .065 * math.sin(x * .009 + j * 3)) +
-            rnd.nextDouble() * 9;
-        path.lineTo(x, y);
-        if (j > 0 && rnd.nextDouble() < .38) {
-          final h = j * (5 + rnd.nextDouble() * 11);
-          path.lineTo(x - h * .16, y);
-          path.lineTo(x, y - h);
-          path.lineTo(x + h * .16, y);
-        }
-      }
-      path.lineTo(s.width, s.height);
-      path.close();
-      c.drawPath(
-        path,
-        fill(
-          Color.lerp(
-            night ? const Color(0xff3f3657) : palette.leaf,
-            const Color(0xff051e28),
-            j * .25,
-          )!,
-        ),
-      );
-    }
-    for (int i = 0; i < 125; i++) {
-      c.drawCircle(
-        Offset(rnd.nextDouble() * s.width, rnd.nextDouble() * s.height),
-        rnd.nextDouble() * 1.6,
-        fill(const Color(0x64fff4a4)),
-      );
-    }
   }
 }

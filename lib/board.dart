@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'audio.dart';
 import 'grove.dart';
 
 const gold = Color(0xffffcb61),
@@ -627,4 +629,203 @@ class GardenPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(GardenPainter old) => true;
+}
+
+// Plays moves on a board: the turned dials rotate, streams flow out from
+// where they changed and buds open once both streams reach them. Shared by
+// the game and the tutorial.
+mixin Playback<T extends StatefulWidget> on TickerProviderStateMixin<T> {
+  Grove get l;
+  Position get state;
+  GardenAudio? get audio;
+  // Called once the winning move has finished. instant is true when
+  // animations are off and nothing flowed.
+  void finished({required bool instant});
+
+  static const cellTime = 40, longestMove = 650;
+  late final pulse = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1400),
+  )..repeat();
+  late final growth = List.generate(
+    groves.map((g) => g.flowers.length).reduce(math.max),
+    (_) => AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1060),
+      value: 1,
+    ),
+  );
+  // Plays the latest move: 0 when it starts, 1 when every stream has arrived.
+  late final flow = AnimationController(vsync: this, value: 1)
+    ..addListener(_advance)
+    ..addStatusListener((status) {
+      if (status == AnimationStatus.completed) _arrive();
+    });
+  late Motion motion = Motion.still(l, state);
+  // Flowers that bloomed on this move but whose streams are still flowing.
+  final _pending = <int>{};
+  // The move won, and the finish waits for the streams to arrive.
+  bool _waiting = false;
+
+  // Opens each flower once both streams have flowed to it.
+  void _advance() {
+    final t = flow.value * motion.end;
+    for (final k in [..._pending]) {
+      if (t < (motion.blooms[k] ?? 0)) continue;
+      _pending.remove(k);
+      growth[k].forward(from: 0);
+      if (!l.won(state)) {
+        audio?.play(Cue.bloom);
+        HapticFeedback.lightImpact();
+      }
+    }
+  }
+
+  void _arrive() {
+    for (final k in _pending) {
+      growth[k].forward(from: 0);
+    }
+    _pending.clear();
+    if (!_waiting) return;
+    _waiting = false;
+    _finish(instant: false);
+  }
+
+  void _finish({required bool instant}) {
+    audio?.play(Cue.finish);
+    HapticFeedback.mediumImpact();
+    finished(instant: instant);
+  }
+
+  // Shows the board as it is now, with nothing left to animate.
+  void settle() {
+    _pending.clear();
+    _waiting = false;
+    flow.value = 1;
+    motion = Motion.still(l, state);
+    for (final controller in growth) {
+      controller.value = 1;
+    }
+  }
+
+  // Finishes showing the previous move at once. Call before changing state.
+  void flush() => flow.value = 1;
+
+  // Shows the move that took the board from previous to state.
+  void show(Position previous, int action) {
+    final fresh = state.grown ^ previous.grown;
+    final won = l.won(state);
+    final cue = action == l.phase
+        ? (state.night ? Cue.night : Cue.day)
+        : action < l.mirrors
+        ? Cue.mirror
+        : Cue.valve;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      motion = Motion.still(l, state);
+      if (won) {
+        _finish(instant: true);
+      } else if (fresh != 0) {
+        audio?.play(Cue.bloom);
+        HapticFeedback.lightImpact();
+      } else {
+        audio?.play(cue);
+      }
+      return;
+    }
+    motion = Motion(l, previous, state, lead: action == l.phase ? 1.5 : 3);
+    for (var k = 0; k < l.flowers.length; k++) {
+      if (fresh & (1 << k) == 0) continue;
+      growth[k].value = 0;
+      _pending.add(k);
+    }
+    _waiting = won;
+    audio?.play(cue);
+    flow.duration = Duration(
+      milliseconds: math.min(motion.end * cellTime, longestMove).round(),
+    );
+    flow.forward(from: 0);
+  }
+
+  // Screen-reader description of a mirror or valve: where it is, which way
+  // it slants and whether its stream currently reaches it.
+  String describe(int i, int at, int? hint) {
+    final mirror = i < l.mirrors;
+    final slant = (state.bits >> i) & 1 == 1 ? 'down' : 'up';
+    final reached = (mirror ? motion.light : motion.water).paths.any(
+      (e) => e.$2 == at,
+    );
+    final other = l.partner(i);
+    final joined = other == null
+        ? ''
+        : ', joined by a vine to the ${other < l.mirrors ? "mirror" : "valve"} '
+              'at row ${l.controls[other] ~/ 10}, column ${l.controls[other] % 10}';
+    return '${mirror ? "Mirror" : "Valve"} at row ${at ~/ 10}, column ${at % 10}, '
+        'slanting $slant to the right'
+        '${reached ? ", ${mirror ? "lit" : "wet"}" : ""}'
+        '$joined'
+        '${hint == i ? ", suggested move" : ""}';
+  }
+
+  // The board with a tap target over each dial, keyed '$key$i'.
+  Widget board(
+    double size, {
+    required Color leaf,
+    required void Function(int) onTap,
+    int? hint,
+    String key = 'tile',
+  }) {
+    final unit = size / (l.n * 100 + pad * 2);
+    return SizedBox(
+      width: size,
+      height: size - (pad - topPad) * unit,
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: RepaintBoundary(
+              child: CustomPaint(
+                painter: GardenPainter(
+                  l,
+                  state,
+                  hint,
+                  MediaQuery.disableAnimationsOf(context)
+                      ? const AlwaysStoppedAnimation(0.0)
+                      : pulse,
+                  growth,
+                  leaf,
+                  motion,
+                  flow,
+                ),
+              ),
+            ),
+          ),
+          for (final (i, p) in l.controls.indexed)
+            Positioned(
+              left: (pad + cell(p).dx - 50) * unit,
+              top: (topPad + cell(p).dy - 50) * unit,
+              width: 100 * unit,
+              height: 100 * unit,
+              child: Semantics(
+                button: true,
+                label: describe(i, p, hint),
+                child: GestureDetector(
+                  key: ValueKey('$key$i'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => onTap(i),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    flow.dispose();
+    pulse.dispose();
+    for (final controller in growth) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
 }

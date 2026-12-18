@@ -225,3 +225,82 @@ class Pond extends CustomPainter {
     c.restore();
   }
 }
+
+class Sky extends CustomPainter {
+  final bool night;
+  final Palette palette;
+  Sky(this.night, this.palette);
+  @override
+  bool shouldRepaint(Sky old) => night != old.night || palette != old.palette;
+  @override
+  void paint(Canvas c, Size s) {
+    final r = Offset.zero & s;
+    c.drawRect(
+      r,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          stops: const [.10, .42, .77],
+          colors: night
+              ? const [Color(0xff0d172e), Color(0xff594d78), Color(0xff071c2b)]
+              : [
+                  palette.sky,
+                  Color.lerp(palette.leaf, palette.horizon, .19)!,
+                  ink,
+                ],
+        ).createShader(r),
+    );
+    final rnd = math.Random(213);
+    final o = Offset(s.width * .86, s.height * .35);
+    c.drawCircle(
+      o,
+      112,
+      Paint()
+        ..shader = RadialGradient(
+          colors: [
+            (night ? violet : gold).withValues(alpha: .45),
+            Colors.transparent,
+          ],
+        ).createShader(Rect.fromCircle(center: o, radius: 112)),
+    );
+    for (int j = 0; j < 5; j++) {
+      final path = Path()..moveTo(0, s.height);
+      for (double x = 0; x <= s.width + 5; x += 4) {
+        final y =
+            s.height *
+                (.34 +
+                    j * .09 +
+                    .043 * math.sin(x * .017 + j) +
+                    .065 * math.sin(x * .009 + j * 3)) +
+            rnd.nextDouble() * 9;
+        path.lineTo(x, y);
+        if (j > 0 && rnd.nextDouble() < .38) {
+          final h = j * (5 + rnd.nextDouble() * 11);
+          path.lineTo(x - h * .16, y);
+          path.lineTo(x, y - h);
+          path.lineTo(x + h * .16, y);
+        }
+      }
+      path.lineTo(s.width, s.height);
+      path.close();
+      c.drawPath(
+        path,
+        fill(
+          Color.lerp(
+            night ? const Color(0xff3f3657) : palette.leaf,
+            const Color(0xff051e28),
+            j * .25,
+          )!,
+        ),
+      );
+    }
+    for (int i = 0; i < 125; i++) {
+      c.drawCircle(
+        Offset(rnd.nextDouble() * s.width, rnd.nextDouble() * s.height),
+        rnd.nextDouble() * 1.6,
+        fill(const Color(0x64fff4a4)),
+      );
+    }
+  }
+}

@@ -64,6 +64,8 @@ class Progress {
   int? lastDay, active;
   // assisted: a hint or guide was used in the current attempt.
   bool sound = true, music = true, guided = false, assisted = false;
+  // The player has seen the tutorial.
+  bool taught = false;
   final actions = <int>[];
   final owned = {0}, collected = <int>{};
   final best = <int, int>{};
@@ -105,6 +107,7 @@ class Progress {
     if (day == 0) lastDay = null;
     sound = value('effects', true);
     music = value('music', true);
+    taught = value('taught', false);
     collected.addAll(
       ints('collected').where((i) => i >= 0 && i < badges.length),
     );
@@ -149,6 +152,7 @@ class Progress {
         'assisted': assisted,
         'effects': sound,
         'music': music,
+        'taught': taught,
         'actions': actions,
         'owned': owned.toList(),
         'collected': collected.toList(),
