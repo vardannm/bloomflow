@@ -95,30 +95,38 @@ class MainMenu extends StatefulWidget {
   final ValueChanged<int> start;
   final VoidCallback toggleSound, help;
   final ValueChanged<VoidCallback> update;
+  // Play the opening: the pond wakes, the lotus blooms and the menu rises.
+  final bool intro;
   const MainMenu({
     required this.p,
     required this.start,
     required this.toggleSound,
     required this.help,
     required this.update,
+    this.intro = false,
     super.key,
   });
   @override
   State<MainMenu> createState() => _MainMenuState();
 }
 
-class _MainMenuState extends State<MainMenu>
-    with SingleTickerProviderStateMixin {
+class _MainMenuState extends State<MainMenu> with TickerProviderStateMixin {
   late final motion = AnimationController(
     vsync: this,
     duration: const Duration(seconds: 7),
   )..repeat();
+  late final opening = AnimationController(
+    vsync: this,
+    duration: Opening.duration,
+    value: widget.intro ? 0 : 1,
+  );
   late final Timer clock;
   Progress get p => widget.p;
   int today = calendarDay(DateTime.now());
   @override
   void initState() {
     super.initState();
+    if (widget.intro) opening.forward();
     clock = Timer.periodic(const Duration(seconds: 1), (_) {
       final date = calendarDay(DateTime.now());
       if (date != today) setState(() => today = date);
@@ -126,9 +134,72 @@ class _MainMenuState extends State<MainMenu>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) opening.value = 1;
+  }
+
+  // A tap during the opening hurries it to the end.
+  void hurry() {
+    if (!opening.isAnimating || opening.value > .9) return;
+    opening.animateTo(
+      1,
+      duration: const Duration(milliseconds: 420),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  // Fades and lifts a part of the menu in between begin and end of the
+  // opening. It ignores taps until it is mostly visible.
+  Widget rise(double begin, double end, Widget child, {double lift = 22}) =>
+      AnimatedBuilder(
+        animation: opening,
+        child: child,
+        builder: (context, child) {
+          final t = Opening.at(opening.value, begin, end);
+          if (t >= 1) return child!;
+          return IgnorePointer(
+            ignoring: t < .6,
+            child: Opacity(
+              opacity: t,
+              child: Transform.translate(
+                offset: Offset(0, lift * (1 - t)),
+                child: child,
+              ),
+            ),
+          );
+        },
+      );
+
+  // The title catches a band of light as the opening ends.
+  Widget shimmer(Widget child) => AnimatedBuilder(
+    animation: opening,
+    child: child,
+    builder: (context, child) {
+      final t = Opening.at(opening.value, .8, 1, Curves.easeInOut);
+      if (t <= 0 || t >= 1) return child!;
+      return ShaderMask(
+        blendMode: BlendMode.srcATop,
+        shaderCallback: (bounds) => LinearGradient(
+          colors: const [cream, cream, Color(0xffffe3a0), cream, cream],
+          stops: [
+            0.0,
+            t - .2,
+            t,
+            t + .2,
+            1.0,
+          ].map((s) => s.clamp(0.0, 1.0).toDouble()).toList(),
+        ).createShader(bounds),
+        child: child,
+      );
+    },
+  );
+
+  @override
   void dispose() {
     clock.cancel();
     motion.dispose();
+    opening.dispose();
     super.dispose();
   }
 
@@ -195,215 +266,277 @@ class _MainMenuState extends State<MainMenu>
     final next = p.next;
     void levels() =>
         openLevels(context, p, widget.start, next < 0 ? 0 : next ~/ 6);
+    BoxDecoration sky(Color top) => BoxDecoration(
+      gradient: LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [top, top, ink, ink],
+        stops: const [0, .45, .64, 1],
+      ),
+    );
     return Scaffold(
-      body: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [theme.sky, theme.sky, ink, ink],
-            stops: const [0, .45, .64, 1],
+      body: Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: (_) => hurry(),
+        child: DecoratedBoxTransition(
+          decoration: opening.drive(
+            DecorationTween(begin: sky(ink), end: sky(theme.sky)).chain(
+              CurveTween(curve: const Interval(0, .4, curve: Curves.easeOut)),
+            ),
           ),
-        ),
-        child: SafeArea(
-          child: LayoutBuilder(
-            builder: (context, b) {
-              final width = math.min(b.maxWidth, 480.0);
-              return SingleChildScrollView(
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints.tightFor(
-                      width: width,
-                    ).copyWith(minHeight: b.maxHeight),
-                    child: IntrinsicHeight(
-                      child: Column(
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 6, 10, 0),
-                            child: Row(
-                              children: [
-                                Coins(p.coins),
-                                const SizedBox(width: 18),
-                                const Icon(Icons.star_rounded, color: gold),
-                                Text(
-                                  ' ${p.totalStars}',
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w600,
-                                    color: cream,
-                                    fontSize: 16,
-                                  ),
+          child: SafeArea(
+            child: LayoutBuilder(
+              builder: (context, b) {
+                final width = math.min(b.maxWidth, 480.0);
+                return SingleChildScrollView(
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints.tightFor(
+                        width: width,
+                      ).copyWith(minHeight: b.maxHeight),
+                      child: IntrinsicHeight(
+                        child: Column(
+                          children: [
+                            rise(
+                              .84,
+                              1,
+                              lift: -12,
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  6,
+                                  10,
+                                  0,
                                 ),
-                                const Spacer(),
-                                IconButton(
-                                  tooltip: 'Audio settings',
-                                  onPressed: widget.toggleSound,
-                                  icon: Icon(
-                                    p.sound || p.music
-                                        ? Icons.volume_up_outlined
-                                        : Icons.volume_off_outlined,
-                                    color: mint,
-                                  ),
-                                ),
-                                IconButton(
-                                  tooltip: 'How to play',
-                                  onPressed: widget.help,
-                                  icon: const Icon(
-                                    Icons.help_outline_rounded,
-                                    color: mint,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const Spacer(flex: 2),
-                          const Text(
-                            'G A R D E N   P U Z Z L E',
-                            style: caption,
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-                            child: FittedBox(
-                              child: Text(
-                                'Bloom Flow',
-                                style: serif.copyWith(
-                                  fontSize: 66,
-                                  letterSpacing: -3,
-                                ),
-                              ),
-                            ),
-                          ),
-                          SizedBox(
-                            width: width,
-                            height: width * .68,
-                            child: RepaintBoundary(
-                              child: CustomPaint(
-                                painter: Pond(
-                                  theme,
-                                  MediaQuery.disableAnimationsOf(context)
-                                      ? const AlwaysStoppedAnimation(0.0)
-                                      : motion,
-                                ),
-                              ),
-                            ),
-                          ),
-                          Expanded(flex: 1, child: Container(color: ink)),
-                          ColoredBox(
-                            color: ink,
-                            child: Column(
-                              children: [
-                                Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 38,
-                                  ),
-                                  child: SizedBox(
-                                    width: double.infinity,
-                                    height: 60,
-                                    child: FilledButton.icon(
-                                      key: const ValueKey('play'),
-                                      style: FilledButton.styleFrom(
-                                        backgroundColor: gold,
-                                        foregroundColor: ink,
-                                        textStyle: const TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                          fontSize: 19,
-                                        ),
+                                child: Row(
+                                  children: [
+                                    Coins(p.coins),
+                                    const SizedBox(width: 18),
+                                    const Icon(Icons.star_rounded, color: gold),
+                                    Text(
+                                      ' ${p.totalStars}',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w600,
+                                        color: cream,
+                                        fontSize: 16,
                                       ),
-                                      onPressed: next < 0
-                                          ? levels
-                                          : () => widget.start(next),
+                                    ),
+                                    const Spacer(),
+                                    IconButton(
+                                      tooltip: 'Audio settings',
+                                      onPressed: widget.toggleSound,
+                                      icon: Icon(
+                                        p.sound || p.music
+                                            ? Icons.volume_up_outlined
+                                            : Icons.volume_off_outlined,
+                                        color: mint,
+                                      ),
+                                    ),
+                                    IconButton(
+                                      tooltip: 'How to play',
+                                      onPressed: widget.help,
                                       icon: const Icon(
-                                        Icons.play_arrow_rounded,
-                                        size: 28,
+                                        Icons.help_outline_rounded,
+                                        color: mint,
                                       ),
-                                      label: Text(
-                                        next < 0
-                                            ? 'Replay a grove'
-                                            : p.active != null
-                                            ? 'Continue'
-                                            : 'Play level ${next + 1}',
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const Spacer(flex: 2),
+                            rise(
+                              .5,
+                              .74,
+                              lift: 10,
+                              const Text(
+                                'G A R D E N   P U Z Z L E',
+                                style: caption,
+                              ),
+                            ),
+                            rise(
+                              .56,
+                              .84,
+                              lift: 26,
+                              shimmer(
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    16,
+                                    4,
+                                    16,
+                                    0,
+                                  ),
+                                  child: FittedBox(
+                                    child: Text(
+                                      'Bloom Flow',
+                                      style: serif.copyWith(
+                                        fontSize: 66,
+                                        letterSpacing: -3,
                                       ),
                                     ),
                                   ),
                                 ),
-                                const SizedBox(height: 12),
-                                Text(
-                                  next < 0
-                                      ? 'All groves restored'
-                                      : p.active != null
-                                      ? 'Level ${next + 1}'
-                                      : chapters[next ~/ 6],
-                                  style: serif.copyWith(fontSize: 21),
-                                ),
-                                const SizedBox(height: 22),
-                                Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 9,
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      destination(
-                                        Icons.grid_view_rounded,
-                                        mint,
-                                        'Levels',
-                                        levels,
-                                      ),
-                                      destination(
-                                        Icons.card_giftcard_rounded,
-                                        const Color(0xffff9a94),
-                                        'Daily prizes',
-                                        () => page('Daily prizes', daily),
-                                        alert: p.available(today),
-                                      ),
-                                      destination(
-                                        Icons.emoji_events_outlined,
-                                        gold,
-                                        'Achievements',
-                                        () =>
-                                            page('Achievements', achievements),
-                                        alert: List.generate(
-                                          p.badges.length,
-                                          p.ready,
-                                        ).contains(true),
-                                      ),
-                                      destination(
-                                        Icons.storefront_outlined,
-                                        violet,
-                                        'Shop',
-                                        () => page('Garden shop', shop),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                const SizedBox(height: 18),
-                                Text(
-                                  '${p.best.length} / ${groves.length} groves restored',
-                                  style: const TextStyle(
-                                    color: mint,
-                                    fontSize: 13,
-                                  ),
-                                ),
-                                const SizedBox(height: 8),
-                                SizedBox(
-                                  width: 152,
-                                  child: LinearProgressIndicator(
-                                    value: p.best.length / groves.length,
-                                    color: theme.horizon,
-                                    backgroundColor: panel,
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                ),
-                                const SizedBox(height: 14),
-                              ],
+                              ),
                             ),
-                          ),
-                          const Spacer(),
-                        ],
+                            SizedBox(
+                              width: width,
+                              height: width * .68,
+                              child: RepaintBoundary(
+                                child: CustomPaint(
+                                  painter: Pond(
+                                    theme,
+                                    MediaQuery.disableAnimationsOf(context)
+                                        ? const AlwaysStoppedAnimation(0.0)
+                                        : motion,
+                                    opening,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            Expanded(flex: 1, child: Container(color: ink)),
+                            ColoredBox(
+                              color: ink,
+                              child: Column(
+                                children: [
+                                  rise(
+                                    .72,
+                                    .9,
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 38,
+                                      ),
+                                      child: SizedBox(
+                                        width: double.infinity,
+                                        height: 60,
+                                        child: FilledButton.icon(
+                                          key: const ValueKey('play'),
+                                          style: FilledButton.styleFrom(
+                                            backgroundColor: gold,
+                                            foregroundColor: ink,
+                                            textStyle: const TextStyle(
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 19,
+                                            ),
+                                          ),
+                                          onPressed: next < 0
+                                              ? levels
+                                              : () => widget.start(next),
+                                          icon: const Icon(
+                                            Icons.play_arrow_rounded,
+                                            size: 28,
+                                          ),
+                                          label: Text(
+                                            next < 0
+                                                ? 'Replay a grove'
+                                                : p.active != null
+                                                ? 'Continue'
+                                                : 'Play level ${next + 1}',
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  rise(
+                                    .76,
+                                    .93,
+                                    Text(
+                                      next < 0
+                                          ? 'All groves restored'
+                                          : p.active != null
+                                          ? 'Level ${next + 1}'
+                                          : chapters[next ~/ 6],
+                                      style: serif.copyWith(fontSize: 21),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 22),
+                                  rise(
+                                    .8,
+                                    .97,
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 9,
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          destination(
+                                            Icons.grid_view_rounded,
+                                            mint,
+                                            'Levels',
+                                            levels,
+                                          ),
+                                          destination(
+                                            Icons.card_giftcard_rounded,
+                                            const Color(0xffff9a94),
+                                            'Daily prizes',
+                                            () => page('Daily prizes', daily),
+                                            alert: p.available(today),
+                                          ),
+                                          destination(
+                                            Icons.emoji_events_outlined,
+                                            gold,
+                                            'Achievements',
+                                            () => page(
+                                              'Achievements',
+                                              achievements,
+                                            ),
+                                            alert: List.generate(
+                                              p.badges.length,
+                                              p.ready,
+                                            ).contains(true),
+                                          ),
+                                          destination(
+                                            Icons.storefront_outlined,
+                                            violet,
+                                            'Shop',
+                                            () => page('Garden shop', shop),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 18),
+                                  rise(
+                                    .84,
+                                    1,
+                                    Column(
+                                      children: [
+                                        Text(
+                                          '${p.best.length} / ${groves.length} groves restored',
+                                          style: const TextStyle(
+                                            color: mint,
+                                            fontSize: 13,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 8),
+                                        SizedBox(
+                                          width: 152,
+                                          child: LinearProgressIndicator(
+                                            value:
+                                                p.best.length / groves.length,
+                                            color: theme.horizon,
+                                            backgroundColor: panel,
+                                            borderRadius: BorderRadius.circular(
+                                              8,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(height: 14),
+                                ],
+                              ),
+                            ),
+                            const Spacer(),
+                          ],
+                        ),
                       ),
                     ),
                   ),
-                ),
-              );
-            },
+                );
+              },
+            ),
           ),
         ),
       ),

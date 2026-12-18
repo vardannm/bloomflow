@@ -48,6 +48,7 @@ void main() {
     await phone(t);
     final p = Progress();
     await t.pumpWidget(BloomFlow(progress: p));
+    await t.pump(Opening.duration);
     await tap(t, find.byKey(const ValueKey('play')));
     for (final (page, lesson) in lessons.indexed) {
       expect(find.text(lesson.title), findsOneWidget);
@@ -98,6 +99,7 @@ void main() {
     await phone(t);
     final p = Progress()..finish(0, groves[0].par);
     await t.pumpWidget(BloomFlow(progress: p));
+    await t.pump(Opening.duration);
     await tap(t, find.byKey(const ValueKey('play')));
     expect(find.text('Level 2'), findsOneWidget);
     // The question mark still opens it.

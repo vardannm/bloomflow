@@ -56,7 +56,8 @@ class _GardenState extends State<Garden>
   int index = 0, moves = 0;
   int? hint;
   late final p = widget.progress ?? Progress();
-  bool playing = false;
+  // opened: the menu has played its opening, which shows only at launch.
+  bool playing = false, opened = false;
   int reward = 0, stars = 0;
   Palette get palette => palettes[p.theme];
   void save() async {
@@ -182,6 +183,7 @@ class _GardenState extends State<Garden>
     }
     p.active = i;
     playing = true;
+    opened = true;
     index = i;
     moves = p.actions.length;
     state = l.start;
@@ -495,6 +497,7 @@ class _GardenState extends State<Garden>
         help: help,
         toggleSound: settings,
         update: update,
+        intro: !opened,
       );
     final count = state.grown.toRadixString(2).replaceAll('0', '').length;
     Widget inset(Widget child) => Padding(

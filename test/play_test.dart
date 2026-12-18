@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/material.dart';
 import 'package:bloom_flow/main.dart';
+import 'package:bloom_flow/pond.dart';
 import 'package:bloom_flow/grove.dart';
 
 void main() {
@@ -12,6 +13,7 @@ void main() {
       addTearDown(t.view.resetPhysicalSize);
       addTearDown(t.view.resetDevicePixelRatio);
       await t.pumpWidget(const BloomFlow());
+      await t.pump(Opening.duration);
       Future<void> tap(Finder button) async {
         await t.ensureVisible(button);
         await t.tap(button);

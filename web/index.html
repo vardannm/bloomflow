@@ -31,8 +31,91 @@
 
   <title>Bloom Flow: Garden Puzzle</title>
   <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#092430">
+  <style>
+    /* While the game loads, a lotus bud breathes on the same dark water
+       the opening starts from, then fades away under the first frame. */
+    html, body { margin: 0; height: 100%; background: #092430; }
+    #loading {
+      position: fixed; inset: 0; z-index: 10;
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      background: radial-gradient(circle at 50% 46%, #12404a 0, #092430 55%);
+      transition: opacity .6s ease;
+    }
+    #loading.done { opacity: 0; pointer-events: none; }
+    #loading .bud { position: relative; width: 120px; height: 120px; }
+    #loading .glow {
+      position: absolute; inset: -30px; border-radius: 50%;
+      background: radial-gradient(circle, rgba(255,129,156,.38), rgba(255,203,97,.12) 45%, transparent 70%);
+      animation: glow 2.6s ease-in-out infinite;
+    }
+    #loading svg {
+      position: absolute; inset: 0;
+      animation: breathe 2.6s ease-in-out infinite;
+      transform-origin: 50% 80%;
+    }
+    #loading .ripple {
+      position: absolute; left: 50%; top: 96px;
+      width: 40px; height: 8px; margin-left: -20px;
+      border: 1px solid rgba(190,228,217,.55); border-radius: 50%;
+      animation: ripple 2.6s ease-out infinite;
+    }
+    #loading .ripple.late { animation-delay: 1.3s; }
+    #loading p {
+      margin: 26px 0 0; color: #bee4d9; opacity: .75;
+      font: 600 12px/1 system-ui, sans-serif; letter-spacing: .45em;
+    }
+    @keyframes breathe { 0%, 100% { transform: scale(.94); } 50% { transform: scale(1.04); } }
+    @keyframes glow { 0%, 100% { opacity: .55; transform: scale(.9); } 50% { opacity: 1; transform: scale(1.08); } }
+    @keyframes ripple {
+      0% { transform: scale(.6); opacity: 0; }
+      20% { opacity: 1; }
+      100% { transform: scale(3.2); opacity: 0; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #loading svg, #loading .glow, #loading .ripple { animation: none; }
+    }
+  </style>
 </head>
 <body>
+  <div id="loading" role="status" aria-label="Loading Bloom Flow">
+    <div class="bud" aria-hidden="true">
+      <div class="glow"></div>
+      <div class="ripple"></div>
+      <div class="ripple late"></div>
+      <svg viewBox="-60 -84 120 120">
+        <defs>
+          <linearGradient id="petal" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#fff5db"/>
+            <stop offset=".5" stop-color="#ff819c"/>
+            <stop offset="1" stop-color="#8a3f5c"/>
+          </linearGradient>
+          <linearGradient id="pad" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0" stop-color="#227065"/>
+            <stop offset="1" stop-color="#79c6ac"/>
+          </linearGradient>
+        </defs>
+        <path d="M-4 12 Q-26 2 -52 13 Q-26 24 -4 12Z" fill="url(#pad)"/>
+        <path d="M4 12 Q26 2 52 13 Q26 24 4 12Z" fill="url(#pad)"/>
+        <g stroke="rgba(255,245,219,.7)" stroke-width="1">
+          <path transform="rotate(-34)" d="M0 12 C-15 2 -15 -30 0 -48 C15 -30 15 2 0 12Z" fill="url(#petal)"/>
+          <path transform="rotate(34)" d="M0 12 C-15 2 -15 -30 0 -48 C15 -30 15 2 0 12Z" fill="url(#petal)"/>
+          <path d="M0 12 C-21 0 -21 -40 0 -66 C21 -40 21 0 0 12Z" fill="url(#petal)"/>
+        </g>
+      </svg>
+    </div>
+    <p>BLOOM FLOW</p>
+  </div>
+  <script>
+    // Hand over to the game's own opening once it has drawn a frame.
+    window.addEventListener('flutter-first-frame', function () {
+      var loading = document.getElementById('loading');
+      if (!loading) return;
+      loading.classList.add('done');
+      setTimeout(function () { loading.remove(); }, 700);
+    });
+  </script>
   <!--
     You can customize the "flutter_bootstrap.js" script.
     This is useful to provide a custom configuration to the Flutter loader

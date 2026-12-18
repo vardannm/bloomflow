@@ -4,6 +4,7 @@ import 'package:bloom_flow/grove.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:bloom_flow/main.dart';
+import 'package:bloom_flow/pond.dart';
 import 'package:bloom_flow/progress.dart';
 
 void main() {
@@ -143,6 +144,7 @@ void main() {
     addTearDown(t.view.resetDevicePixelRatio);
     final p = Progress()..finish(0, 4);
     await t.pumpWidget(BloomFlow(progress: p));
+    await t.pump(Opening.duration);
     Future<void> tap(Finder finder) async {
       await t.ensureVisible(finder);
       await t.pump();
