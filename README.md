@@ -1,6 +1,6 @@
 # Bloom Flow: Garden Puzzle
 
-Turn gold mirrors and blue valves to bring water and light to each bud. Pink flowers need sunlight and lilac flowers need moonlight. A flower that opens lets water pass and splits light three ways. Use Hint for the next turn or Undo to try another route.
+Turn gold mirrors and blue valves to bring water and light to each bud. Pink flowers need sunlight and lilac flowers need moonlight. A flower that opens lets water pass and splits light three ways. Use Hint for the next turn or Reset to start the grove again. The music and effects can be switched independently in audio settings.
 
 ## Windows quick start
 
@@ -22,6 +22,8 @@ This workspace has Flutter 3.47.4 in `.tools/flutter`. On a fresh checkout, inst
 .\scripts\flutter.ps1 build web --no-pub
 ```
 
-Edit the six levels and flow rules in `lib/grove.dart`, board drawing in `lib/board.dart`, and screen controls in `lib/main.dart`. Check each level's shortest solution after changing the layout. The phone test plays through every grove.
+The 30 levels and flow rules live in `lib/grove.dart`. Edit board drawing in `lib/board.dart`, menus in `lib/menus.dart`, garden artwork in `lib/pond.dart`, and play controls in `lib/main.dart`. Check each level's shortest solution after changing the layout. The phone test plays through every grove.
+
+The original six groves are open from the start. Finish level six to unlock level seven, then complete each new grove to open the next. The app stores one active puzzle, best scores, daily prizes and purchases locally. Rewards follow the device's calendar. Coins buy themes and single-grove guides. Hints are free.
 
 Android uses `games.vht.bloom_flow` and iOS uses `games.vht.bloomFlow`. Set up independent signing credentials before distribution.

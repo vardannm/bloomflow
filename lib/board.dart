@@ -7,17 +7,17 @@ const gold = Color(0xffffcb61),
     violet = Color(0xffc8b3ff),
     ink = Color(0xff092430),
     cream = Color(0xfffff5db);
-const pad = 108.0;
+const pad = 91.0, topPad = 22.0;
 Offset cell(int p) => Offset((p % 10) * 100.0 - 50, (p ~/ 10) * 100.0 - 50);
 Offset direction(int a, int b) => (cell(b) - cell(a)) / 100;
 Offset emitter(Grove l, Position s, bool wet) {
   final p = cell(l.source(s, wet));
   return p +
       (wet
-          ? const Offset(0, 22)
+          ? const Offset(0, 4)
           : s.night
-          ? const Offset(22, 0)
-          : const Offset(-22, 0));
+          ? const Offset(4, 0)
+          : const Offset(-4, 0));
 }
 
 // Offsets are tied to the axis, not the travel direction. Opposing
@@ -46,12 +46,12 @@ class GardenPainter extends CustomPainter {
   final FlowMap light, water;
   final int? hint;
   final Animation<double> pulse;
-  final Animation<double> growth;
-  final int fresh;
-  GardenPainter(this.l, this.s, this.hint, this.pulse, this.growth, this.fresh)
+  final List<Animation<double>> growth;
+  final Color leaf;
+  GardenPainter(this.l, this.s, this.hint, this.pulse, this.growth, this.leaf)
     : light = l.trace(s, false),
       water = l.trace(s, true),
-      super(repaint: Listenable.merge([pulse, growth]));
+      super(repaint: Listenable.merge([pulse, ...growth]));
   late Canvas c;
   late double board;
   Color get ray => s.night ? violet : gold;
@@ -83,7 +83,7 @@ class GardenPainter extends CustomPainter {
     board = l.n * 100.0;
     c.save();
     c.scale(size.width / (board + 2 * pad));
-    c.translate(pad, pad);
+    c.translate(pad, topPad);
     final grid = Rect.fromLTWH(0, 0, board, board);
     pill(
       grid.inflate(10).shift(const Offset(0, 7)),
@@ -96,7 +96,11 @@ class GardenPainter extends CustomPainter {
       for (int x = 1; x <= l.n; x++) {
         final p = cell(y * 10 + x),
             r = Rect.fromCenter(center: p, width: 98, height: 98);
-        pill(r, 10, shade(r, const Color(0xff254c4a), const Color(0xff13343c)));
+        pill(
+          r,
+          10,
+          shade(r, Color.lerp(leaf, ink, .35)!, Color.lerp(leaf, ink, .79)!),
+        );
         circle(p + const Offset(26, -27), 2, const Color(0xff39605c));
         if ((x * y + y) % 3 == 1)
           at(p + const Offset(-23, 23), () {
@@ -298,18 +302,67 @@ class GardenPainter extends CustomPainter {
   void plant(int k) {
     final p = l.flowers[k], moon = l.moonBud(k), opened = s.grown >> k & 1 == 1;
     final tint = moon ? violet : const Color(0xffff7796);
-    if (opened && (fresh >> k & 1) == 1)
-      c.scale(.24 + .76 * Curves.easeOutBack.transform(growth.value));
     at(const Offset(0, 25), () => leaves(1));
     if (opened) {
-      glow(Offset.zero, 51, gold);
-      for (var i = 0; i < 10; i++) {
-        c.rotate(math.pi / 5);
-        const r = Rect.fromLTWH(-10, -39, 20, 32);
-        c.drawOval(r, shade(r, cream, tint));
+      final t = growth[k].value;
+      final burst = math.sin(t * math.pi);
+      glow(Offset.zero, 51 + 36 * burst, gold);
+      if (t < 1) {
+        final spread = Curves.easeOut.transform(t);
+        c.drawCircle(
+          Offset.zero,
+          22 + 62 * spread,
+          line(cream.withValues(alpha: .68 * (1 - t)), 3 * (1 - t)),
+        );
+        for (int j = 0; j < 15; j++) {
+          final o =
+              Offset.fromDirection(
+                j * 2.4 + k,
+                24 + spread * (39 + 13 * (j % 4)),
+              ) -
+              Offset(0, t * t * 42);
+          final color = (j % 3 == 0 ? tint : gold).withValues(alpha: 1 - t);
+          at(o, () {
+            c.rotate(j + 3 * t);
+            final r = (3 + j % 5) * burst;
+            if (j.isEven) {
+              c.drawOval(
+                Rect.fromCenter(center: Offset.zero, width: r, height: 2 * r),
+                fill(color),
+              );
+            } else {
+              c.drawLine(Offset(-r, 0), Offset(r, 0), line(color, 2));
+              c.drawLine(Offset(0, -r), Offset(0, r), line(color, 2));
+            }
+          });
+        }
       }
-      circle(Offset.zero, 14, const Color(0xffba5734));
-      circle(Offset.zero, 10, gold);
+      for (var j = 0; j < 10; j++) {
+        final f = Curves.easeOutBack.transform(
+          ((t - .026 * j) / .50).clamp(0.0, 1.0),
+        );
+        c.save();
+        c.rotate(j * math.pi / 5 + (1 - f) * .78);
+        c.scale(.2 + .8 * f, .24 + .76 * f);
+        final r = Rect.fromLTWH(
+          -11,
+          j.isEven ? -42 : -36,
+          22,
+          j.isEven ? 40 : 34,
+        );
+        final petal = Path()
+          ..moveTo(0, -4)
+          ..cubicTo(-23, -23, -7, r.top, 0, r.top)
+          ..cubicTo(7, r.top, 23, -23, 0, -4);
+        c.drawPath(petal, shade(r, cream, tint));
+        c.drawPath(petal, line(cream.withAlpha(145), 1));
+        c.restore();
+      }
+      final center =
+          .5 + .5 * Curves.easeOutBack.transform((t * 1.9).clamp(0.0, 1.0));
+      circle(Offset.zero, 14 * center, const Color(0xffba5734));
+      circle(Offset.zero, 11 * center, gold);
+      circle(const Offset(-3, -3), 4 * center, cream);
     } else {
       c.drawLine(
         const Offset(0, 23),

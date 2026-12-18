@@ -1,13 +1,31 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'audio.dart';
+import 'celebration.dart';
 import 'board.dart';
 import 'grove.dart';
 
-void main() => runApp(const BloomFlow());
+import 'package:shared_preferences/shared_preferences.dart';
+import 'progress.dart';
+import 'menus.dart';
+import 'pond.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final progress = Progress.read(await SharedPreferences.getInstance());
+  runApp(
+    BloomFlow(
+      progress: progress,
+      audio: GardenAudio(progress.music, progress.sound),
+    ),
+  );
+}
 
 class BloomFlow extends StatelessWidget {
-  const BloomFlow({super.key});
+  final Progress? progress;
+  final GardenAudio? audio;
+  const BloomFlow({super.key, this.progress, this.audio});
   @override
   Widget build(BuildContext context) => MaterialApp(
     title: 'Bloom Flow: Garden Puzzle',
@@ -21,94 +39,212 @@ class BloomFlow extends StatelessWidget {
         surface: ink,
       ),
     ),
-    home: const Garden(),
+    home: Garden(progress: progress, audio: audio),
   );
 }
 
 class Garden extends StatefulWidget {
-  const Garden({super.key});
+  final Progress? progress;
+  final GardenAudio? audio;
+  const Garden({super.key, this.progress, this.audio});
   @override
   State<Garden> createState() => _GardenState();
 }
 
 class _GardenState extends State<Garden> with TickerProviderStateMixin {
-  int index = 0, fresh = 0;
+  int index = 0, moves = 0;
   int? hint;
-  bool sound = false;
-  final scores = <int, int>{};
+  late final p = widget.progress ?? Progress();
+  bool playing = false;
+  int reward = 0;
+  Palette get palette => palettes[p.theme];
+  void save() async {
+    try {
+      if (await p.save()) return;
+    } catch (_) {}
+    if (mounted)
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not save progress on this device.'),
+        ),
+      );
+  }
+
+  void update(VoidCallback change) {
+    setState(change);
+    save();
+  }
+
+  void home() => setState(() => playing = false);
+  void settings() => showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (ctx) => SafeArea(
+      child: StatefulBuilder(
+        builder: (ctx, refresh) {
+          void change(VoidCallback action) {
+            update(action);
+            widget.audio?.configure(p.music, p.sound);
+            refresh(() {});
+          }
+
+          return SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Row(
+                    children: [
+                      const Expanded(child: Text('Settings', style: serif)),
+                      CloseButton(onPressed: () => Navigator.pop(ctx)),
+                    ],
+                  ),
+                ),
+                SwitchListTile(
+                  secondary: const Icon(Icons.music_note_rounded, color: mint),
+                  title: const Text('Music'),
+                  value: p.music,
+                  onChanged: (v) => change(() => p.music = v),
+                ),
+                SwitchListTile(
+                  secondary: const Icon(Icons.volume_up_rounded, color: mint),
+                  title: const Text('Sound effects'),
+                  value: p.sound,
+                  onChanged: (v) {
+                    change(() => p.sound = v);
+                    if (v) widget.audio?.play(Cue.bloom);
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.help_outline, color: mint),
+                  title: const Text('How to play'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    help();
+                  },
+                ),
+                const SizedBox(height: 16),
+              ],
+            ),
+          );
+        },
+      ),
+    ),
+  );
+  void showHint() {
+    final path = l.solve(state);
+    hint = path?.firstOrNull;
+  }
+
+  void guide() {
+    if (p.guides == 0 || p.guided || l.won(state)) return;
+    update(() {
+      p.guides--;
+      p.guided = true;
+      showHint();
+    });
+  }
+
   Grove get l => groves[index];
   Position state = groves.first.start;
-  final history = <Position>[];
+
   late final pulse = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 1400),
   )..repeat();
-  late final growth = AnimationController(
+  late final growth = List.generate(
+    groves.map((g) => g.flowers.length).reduce(math.max),
+    (_) => AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1060),
+      value: 1,
+    ),
+  );
+  late final celebration = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 590),
-    value: 1,
+    duration: const Duration(milliseconds: 2350),
   );
   @override
   void dispose() {
     pulse.dispose();
-    growth.dispose();
+    for (final controller in growth) {
+      controller.dispose();
+    }
+    celebration.dispose();
+    widget.audio?.dispose();
     super.dispose();
   }
 
-  void start(int i) => setState(() {
+  void start(int i, {bool reset = false}) => update(() {
+    if (!p.unlocked(i)) return;
+    if (p.active != i || reset) {
+      if (p.active != i) p.guided = false;
+      p.actions.clear();
+    }
+    p.active = i;
+    playing = true;
     index = i;
-    history.clear();
+    moves = p.actions.length;
     state = l.start;
+    for (final action in p.actions) {
+      state = l.play(state, action);
+    }
     hint = null;
-    fresh = 0;
+    for (final controller in growth) {
+      controller.value = 1;
+    }
+    celebration.reset();
+    if (reset) widget.audio?.play(Cue.reset);
+    reward = 0;
+    if (p.guided) showHint();
   });
+
   void turn(int i) {
     if (l.won(state)) return;
-    if (sound) SystemSound.play(SystemSoundType.click);
-    setState(() {
-      history.add(state);
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    update(() {
+      final previous = state;
+      p.actions.add(i);
+      moves++;
       hint = null;
       state = l.play(state, i);
-      fresh = state.grown ^ history.last.grown;
-      if (fresh != 0) {
-        growth.forward(from: 0);
-        HapticFeedback.lightImpact();
+      final fresh = state.grown ^ previous.grown;
+      for (int k = 0; k < l.flowers.length; k++) {
+        if (!reduce && fresh & (1 << k) != 0) growth[k].forward(from: 0);
       }
-      if (l.won(state))
-        scores[index] = math.min(scores[index] ?? 99999, history.length);
+      if (l.won(state)) {
+        reward = p.finish(index, moves);
+        if (reduce) {
+          celebration.value = 1;
+        } else {
+          celebration.forward(from: 0);
+        }
+        widget.audio?.play(Cue.finish);
+        HapticFeedback.mediumImpact();
+      } else {
+        if (fresh != 0) {
+          widget.audio?.play(Cue.bloom);
+          HapticFeedback.lightImpact();
+        } else {
+          widget.audio?.play(
+            i == l.phase
+                ? (state.night ? Cue.night : Cue.day)
+                : i < l.mirrors
+                ? Cue.mirror
+                : Cue.valve,
+          );
+        }
+        if (p.guided) showHint();
+      }
     });
   }
 
-  void undo() => setState(() {
-    state = history.removeLast();
-    hint = null;
-    fresh = 0;
-  });
-  void menu() async {
-    final picked = await showModalBottomSheet<int>(
-      context: context,
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            for (int i = 0; i < groves.length; i++)
-              ListTile(
-                leading: Text('0${i + 1}'),
-                title: Text(groves[i].name),
-                selected: i == index,
-                trailing: Text(
-                  scores[i] == null
-                      ? 'Par ${groves[i].par}'
-                      : '✓ ${scores[i]} moves',
-                ),
-                onTap: () => Navigator.pop(ctx, i),
-              ),
-          ],
-        ),
-      ),
-    );
-    if (picked != null && mounted) start(picked);
+  void menu() {
+    openLevels(context, p, start, index ~/ 6);
   }
 
   void help() => showDialog<void>(
@@ -117,7 +253,7 @@ class _GardenState extends State<Garden> with TickerProviderStateMixin {
       title: const Text('How to play'),
       scrollable: true,
       content: const Text(
-        'Turn gold mirrors to guide light and blue valves to steer water. Arrows show which way each stream travels. Rocks block both.\n\nA pink bud needs sunlight and water together. A lilac bud needs moonlight and water. Switch the sky from the second grove onward.\n\nOpen flowers let water through and split light into three paths. They stay open.\n\nPar is the shortest solution. Hint suggests a move from your current position.',
+        'Turn gold mirrors to guide light and blue valves to steer water. Arrows show which way each stream travels. Rocks block both.\n\nA pink bud needs sunlight and water together. A lilac bud needs moonlight and water. Switch the sky from the second grove onward.\n\nOpen flowers let water through and split light into three paths. They stay open.\n\nPar is the shortest solution. Earn three stars at par, two within two extra moves or one for finishing. Improve your best to earn more coins.\n\nHint is free. A guide from the shop highlights every move for one grove until you finish or switch groves.',
       ),
       actions: [
         TextButton(
@@ -128,10 +264,6 @@ class _GardenState extends State<Garden> with TickerProviderStateMixin {
     ),
   );
   String get message {
-    if (l.won(state))
-      return history.length == l.par
-          ? 'Grove restored in the fewest possible moves!'
-          : 'Every flower is open. Grove restored!';
     if (hint != null)
       return hint == l.phase
           ? 'Switch the sky.'
@@ -144,6 +276,13 @@ class _GardenState extends State<Garden> with TickerProviderStateMixin {
       return 'Pink needs sun. Lilac needs moonlight. Both need water to bloom.';
     if (index == 5)
       return 'Follow the arrows. Light and water travel side by side on shared paths.';
+    if (index >= 6)
+      return [
+        'Trace the water first. Open flowers let it through.',
+        'Each open flower sends light in three directions.',
+        'Follow the check marks. Each bud needs light and water together.',
+        'Lilac buds open at night. Pink buds open by day.',
+      ][index % 4];
     return [
       '',
       '',
@@ -155,21 +294,29 @@ class _GardenState extends State<Garden> with TickerProviderStateMixin {
 
   Widget board(double size) {
     final unit = size / (l.n * 100 + pad * 2);
-    return SizedBox.square(
-      dimension: size,
+    return SizedBox(
+      width: size,
+      height: size - (pad - topPad) * unit,
       child: Stack(
         children: [
           Positioned.fill(
             child: RepaintBoundary(
               child: CustomPaint(
-                painter: GardenPainter(l, state, hint, pulse, growth, fresh),
+                painter: GardenPainter(
+                  l,
+                  state,
+                  hint,
+                  pulse,
+                  growth,
+                  palette.leaf,
+                ),
               ),
             ),
           ),
           for (final (i, p) in l.controls.indexed)
             Positioned(
               left: (pad + cell(p).dx - 50) * unit,
-              top: (pad + cell(p).dy - 50) * unit,
+              top: (topPad + cell(p).dy - 50) * unit,
               width: 100 * unit,
               height: 100 * unit,
               child: Semantics(
@@ -189,264 +336,316 @@ class _GardenState extends State<Garden> with TickerProviderStateMixin {
   }
 
   Widget action(IconData icon, String title, VoidCallback? onTap) => Expanded(
-    child: TextButton(
-      style: TextButton.styleFrom(
-        padding: const EdgeInsets.symmetric(horizontal: 3),
-        minimumSize: const Size(0, 46),
-        backgroundColor: const Color(0xaa163e48),
+    child: OutlinedButton.icon(
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size(0, 52),
+        padding: const EdgeInsets.symmetric(horizontal: 7),
         foregroundColor: cream,
-        side: const BorderSide(color: Color(0x506dc3b4)),
+        backgroundColor: const Color(0xcc123a43),
+        side: const BorderSide(color: Color(0x606dc3b4)),
+        textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
       ),
+      icon: Icon(icon, size: 21),
+      label: FittedBox(fit: BoxFit.scaleDown, child: Text(title)),
       onPressed: onTap,
-      child: FittedBox(
-        child: Row(
-          children: [
-            Icon(icon, size: 18),
-            const SizedBox(width: 5),
-            Text(title),
-          ],
-        ),
-      ),
     ),
   );
-  @override
-  Widget build(BuildContext context) {
-    final done = l.won(state);
-    final count = state.grown.toRadixString(2).replaceAll('0', '').length;
-    final header = Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            const Icon(Icons.wb_sunny_outlined, color: gold, size: 28),
-            const SizedBox(width: 8),
-            const Expanded(
-              child: Text(
-                'Bloom Flow',
-                style: TextStyle(
-                  fontFamily: 'serif',
-                  fontSize: 30,
-                  color: cream,
-                  letterSpacing: -1,
-                ),
-              ),
-            ),
-            IconButton(
-              tooltip: sound ? 'Mute' : 'Enable sound',
-              onPressed: () => setState(() => sound = !sound),
-              icon: Icon(
-                sound ? Icons.volume_up_outlined : Icons.volume_off_outlined,
-              ),
-            ),
-            IconButton(
-              tooltip: 'How to play',
-              onPressed: help,
-              icon: const Icon(Icons.help_outline),
-            ),
-          ],
+
+  Widget stat(String title, String value, {bool first = false}) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: first
+        ? CrossAxisAlignment.start
+        : CrossAxisAlignment.end,
+    children: [
+      Text(
+        title,
+        style: const TextStyle(
+          fontWeight: FontWeight.w600,
+          color: mint,
+          fontSize: 15,
         ),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Flexible(
-              child: TextButton.icon(
-                key: const ValueKey('menu'),
-                style: TextButton.styleFrom(
-                  padding: EdgeInsets.zero,
-                  foregroundColor: const Color(0xffbfe2ce),
-                ),
-                onPressed: menu,
-                icon: const Icon(Icons.grid_view_rounded, size: 17),
-                label: Text(
-                  'GROVE 0${index + 1} / 0${groves.length}',
-                  style: const TextStyle(letterSpacing: 1.6, fontSize: 13),
-                ),
-              ),
-            ),
-            Flexible(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  state.night ? 'MOONLIGHT' : 'SUNLIGHT',
-                  style: TextStyle(
-                    color: state.night ? violet : gold,
-                    letterSpacing: 1.8,
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-            ),
-          ],
+      ),
+      Text(
+        value,
+        style: const TextStyle(
+          fontSize: 29,
+          fontWeight: FontWeight.w700,
+          color: cream,
+          height: 1.15,
+          fontFeatures: [FontFeature.tabularFigures()],
         ),
-        Text(
-          l.name,
-          style: const TextStyle(
-            fontSize: 29,
-            fontFamily: 'serif',
-            color: cream,
+      ),
+    ],
+  );
+
+  Widget header(int count) => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Row(
+        children: [
+          IconButton(
+            tooltip: 'Main menu',
+            onPressed: home,
+            icon: const Icon(Icons.home_outlined, size: 27, color: cream),
           ),
-        ),
-        const SizedBox(height: 6),
-        Row(
-          children: [
-            const Icon(Icons.local_florist_outlined, color: gold, size: 19),
-            const SizedBox(width: 6),
-            Flexible(
-              flex: 4,
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text('$count / ${l.flowers.length} open'),
+          Expanded(
+            child: TextButton(
+              key: const ValueKey('menu'),
+              onPressed: menu,
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 6),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'LEVEL ${index + 1}',
+                        style: caption.copyWith(
+                          color: gold,
+                          letterSpacing: 1.7,
+                        ),
+                      ),
+                      const Icon(
+                        Icons.expand_more_rounded,
+                        color: gold,
+                        size: 17,
+                      ),
+                    ],
+                  ),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      l.name,
+                      style: serif.copyWith(fontSize: 25, height: 1.18),
+                    ),
+                  ),
+                ],
               ),
             ),
-            const SizedBox(width: 12),
+          ),
+          IconButton(
+            tooltip: 'Settings',
+            onPressed: settings,
+            icon: const Icon(Icons.tune_rounded, size: 26, color: cream),
+          ),
+        ],
+      ),
+      const SizedBox(height: 12),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6),
+        child: Row(
+          children: [
+            Icon(Icons.local_florist_rounded, color: palette.flower, size: 32),
+            const SizedBox(width: 9),
             Expanded(
-              flex: 6,
+              flex: 5,
               child: FittedBox(
-                alignment: Alignment.centerRight,
                 fit: BoxFit.scaleDown,
-                child: Text('${history.length} moves  ·  par ${l.par}'),
+                alignment: Alignment.centerLeft,
+                child: stat(
+                  'Open',
+                  '$count / ${l.flowers.length}',
+                  first: true,
+                ),
+              ),
+            ),
+            Expanded(
+              flex: 3,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerRight,
+                child: stat('Moves', '$moves'),
+              ),
+            ),
+            const SizedBox(width: 18),
+            Expanded(
+              flex: 2,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerRight,
+                child: stat('Par', '${l.par}'),
               ),
             ),
           ],
         ),
-      ],
-    );
-    final footer = Column(
+      ),
+    ],
+  );
+
+  Widget footer() {
+    if (l.won(state))
+      return Results(
+        animation: celebration,
+        earned: reward,
+        stars: moves == l.par
+            ? 3
+            : moves <= l.par + 2
+            ? 2
+            : 1,
+        last: index == groves.length - 1,
+        next: index == groves.length - 1 ? menu : () => start(index + 1),
+        replay: () => start(index, reset: true),
+      );
+    return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 60),
+          constraints: const BoxConstraints(minHeight: 56),
           child: Center(
             child: Text(
               message,
               textAlign: TextAlign.center,
-              style: const TextStyle(
-                height: 1.33,
-                fontSize: 15,
-                color: Color(0xffe7f4ea),
-              ),
+              style: const TextStyle(fontSize: 16, height: 1.32, color: cream),
             ),
           ),
         ),
-        if (done || l.moon != 0)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: SizedBox(
-              width: double.infinity,
-              height: 46,
-              child: FilledButton.icon(
-                key: const ValueKey('sky'),
-                style: FilledButton.styleFrom(
-                  backgroundColor: done || hint == l.phase
-                      ? gold
-                      : const Color(0xff20515b),
-                  foregroundColor: done || hint == l.phase ? ink : cream,
-                ),
-                onPressed: done
-                    ? (index == groves.length - 1
-                          ? menu
-                          : () => start(index + 1))
-                    : () => turn(l.phase),
-                icon: Icon(
-                  done
-                      ? Icons.spa_outlined
-                      : state.night
-                      ? Icons.wb_sunny_outlined
-                      : Icons.nightlight_outlined,
-                ),
-                label: Text(
-                  done
-                      ? (index == groves.length - 1
-                            ? 'Choose a grove'
-                            : 'Next grove')
-                      : state.night
-                      ? 'Switch to day'
-                      : 'Switch to night',
+        const SizedBox(height: 12),
+        if (l.moon != 0) ...[
+          SizedBox(
+            width: double.infinity,
+            height: 52,
+            child: FilledButton.icon(
+              key: const ValueKey('sky'),
+              onPressed: () => turn(l.phase),
+              style: FilledButton.styleFrom(
+                backgroundColor: hint == l.phase
+                    ? cream
+                    : state.night
+                    ? gold
+                    : const Color(0xffd4c9ff),
+                foregroundColor: ink,
+                textStyle: const TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
+              icon: Icon(
+                state.night ? Icons.wb_sunny_rounded : Icons.nightlight_round,
+              ),
+              label: Text(state.night ? 'Switch to day' : 'Switch to night'),
             ),
           ),
+          const SizedBox(height: 12),
+        ],
         Row(
           children: [
-            action(Icons.undo, 'Undo', history.isEmpty ? null : undo),
-            const SizedBox(width: 8),
             action(
-              Icons.refresh,
+              Icons.refresh_rounded,
               'Reset',
-              history.isEmpty ? null : () => start(index),
+              moves == 0 ? null : () => start(index, reset: true),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 10),
             action(
               Icons.lightbulb_outline,
               'Hint',
-              done
+              p.guided
                   ? null
                   : () {
-                      final path = l.solve(state);
-                      if (path != null && path.isNotEmpty)
-                        setState(() => hint = path.first);
+                      widget.audio?.play(Cue.hint);
+                      setState(showHint);
                     },
             ),
+            if (p.guides > 0 || p.guided) ...[
+              const SizedBox(width: 10),
+              action(
+                Icons.route_outlined,
+                p.guided ? 'Guided' : 'Guide ${p.guides}',
+                p.guided ? null : guide,
+              ),
+            ],
           ],
         ),
       ],
     );
-    Widget inset(Widget w) =>
-        Padding(padding: const EdgeInsets.symmetric(horizontal: 18), child: w);
-    return Scaffold(
-      body: Stack(
-        children: [
-          Positioned.fill(
-            child: RepaintBoundary(
-              child: CustomPaint(painter: Sky(state.night)),
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!playing)
+      return MainMenu(
+        p: p,
+        start: start,
+        help: help,
+        toggleSound: settings,
+        update: update,
+      );
+    final count = state.grown.toRadixString(2).replaceAll('0', '').length;
+    Widget inset(Widget child) => Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: child,
+    );
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) home();
+      },
+      child: Scaffold(
+        body: Stack(
+          children: [
+            Positioned.fill(
+              child: RepaintBoundary(
+                child: CustomPaint(painter: Sky(state.night, palette)),
+              ),
             ),
-          ),
-          SafeArea(
-            child: LayoutBuilder(
-              builder: (context, b) {
-                final wide = b.maxWidth > 730 && b.maxWidth > b.maxHeight;
-                final size = wide
-                    ? math.min(b.maxWidth * .54, b.maxHeight)
-                    : math.min(b.maxWidth, math.max(330.0, b.maxHeight - 348));
-                final layout = wide
-                    ? Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          SizedBox(
-                            width: math.min(b.maxWidth * .44, 420),
-                            child: inset(
-                              Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  header,
-                                  const SizedBox(height: 20),
-                                  footer,
-                                ],
-                              ),
-                            ),
-                          ),
-                          board(size),
-                        ],
-                      )
-                    : SizedBox(
-                        width: math.min(b.maxWidth, 570),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [inset(header), board(size), inset(footer)],
-                        ),
-                      );
-                return Center(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.symmetric(vertical: 6),
-                    child: layout,
-                  ),
-                );
-              },
+            SafeArea(
+              child: LayoutBuilder(
+                builder: (context, b) {
+                  final wide = b.maxWidth >= 590 && b.maxWidth > b.maxHeight;
+                  final width = math.min(b.maxWidth, 580.0);
+                  final size = wide
+                      ? math.min(b.maxHeight * 1.06, b.maxWidth * .52)
+                      : math.min(
+                          width,
+                          math.max(300.0, (b.maxHeight - 335) * 1.09),
+                        );
+                  final gap = wide
+                      ? 14.0
+                      : ((b.maxHeight - size * .92 - 318) / 3).clamp(8.0, 32.0);
+                  final panel = Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      inset(header(count)),
+                      SizedBox(height: gap),
+                      if (!wide) board(size),
+                      if (!wide) SizedBox(height: gap * .5),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 22),
+                        child: footer(),
+                      ),
+                    ],
+                  );
+                  return Align(
+                    alignment: wide ? Alignment.center : Alignment.topCenter,
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: wide
+                          ? Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                SizedBox(
+                                  width: math.min(b.maxWidth - size, 420),
+                                  child: panel,
+                                ),
+                                board(size),
+                              ],
+                            )
+                          : SizedBox(width: width, child: panel),
+                    ),
+                  );
+                },
+              ),
             ),
-          ),
-        ],
+            if (l.won(state))
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: CustomPaint(painter: PetalShower(celebration)),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -454,9 +653,10 @@ class _GardenState extends State<Garden> with TickerProviderStateMixin {
 
 class Sky extends CustomPainter {
   final bool night;
-  Sky(this.night);
+  final Palette palette;
+  Sky(this.night, this.palette);
   @override
-  bool shouldRepaint(Sky old) => night != old.night;
+  bool shouldRepaint(Sky old) => night != old.night || palette != old.palette;
   @override
   void paint(Canvas c, Size s) {
     final r = Offset.zero & s;
@@ -466,14 +666,18 @@ class Sky extends CustomPainter {
         ..shader = LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          stops: const [0, .39, .78],
+          stops: const [.10, .42, .77],
           colors: night
               ? const [Color(0xff0d172e), Color(0xff594d78), Color(0xff071c2b)]
-              : const [Color(0xff0a313f), Color(0xff697e67), Color(0xff062530)],
+              : [
+                  palette.sky,
+                  Color.lerp(palette.leaf, palette.horizon, .19)!,
+                  ink,
+                ],
         ).createShader(r),
     );
     final rnd = math.Random(213);
-    final o = Offset(s.width * .86, s.height * .25);
+    final o = Offset(s.width * .86, s.height * .35);
     c.drawCircle(
       o,
       112,
@@ -509,7 +713,7 @@ class Sky extends CustomPainter {
         path,
         fill(
           Color.lerp(
-            night ? const Color(0xff3f3657) : const Color(0xff406565),
+            night ? const Color(0xff3f3657) : palette.leaf,
             const Color(0xff051e28),
             j * .25,
           )!,

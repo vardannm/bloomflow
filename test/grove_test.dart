@@ -17,7 +17,7 @@ void main() {
     });
   }
   test('Separate lanes, independent of direction', () {
-    final l = groves.last;
+    final l = groves.singleWhere((g) => g.name == 'Parallel springs');
     final wet = l.trace(l.start, true).edges;
     final dry = l.trace(l.start, false).edges;
     expect(wet.intersection(dry).length, greaterThanOrEqualTo(3));
@@ -31,8 +31,13 @@ void main() {
       for (final night in [false, true]) {
         final s = (bits: l.initial, grown: 0, night: night);
         final a = emitter(l, s, false), b = emitter(l, s, true);
-        expect((night ? a.dx - l.n * 100 : -a.dx) - 32 - 9, greaterThan(30));
-        expect(b.dy - l.n * 100 - 32 - 9, greaterThan(30));
+        for (final distance in [
+          night ? a.dx - l.n * 100 : -a.dx,
+          b.dy - l.n * 100,
+        ]) {
+          expect(distance - 32, greaterThan(10));
+          expect(distance + 32, lessThan(pad));
+        }
       }
     }
   });

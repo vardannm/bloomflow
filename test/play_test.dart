@@ -5,7 +5,7 @@ import 'package:bloom_flow/grove.dart';
 
 void main() {
   testWidgets(
-    'Phone playthrough, including hint, undo, reset and phase changes',
+    'Phone playthrough, including hint, reset, results and phase changes',
     (t) async {
       t.view.physicalSize = const Size(390, 844);
       t.view.devicePixelRatio = 1;
@@ -20,10 +20,26 @@ void main() {
         expect(t.takeException(), isNull);
       }
 
+      await tap(find.byKey(const ValueKey('play')));
+      expect(find.text('Undo'), findsNothing);
+      expect(t.getTopRight(find.text('Par')).dx, closeTo(368, 1));
+      expect(
+        t.getTopRight(find.text('Moves')).dy,
+        t.getTopRight(find.text('Par')).dy,
+      );
+      await tap(find.byTooltip('Settings'));
+      await tap(find.text('Music'));
+      expect(
+        t.widget<SwitchListTile>(find.byType(SwitchListTile).first).value,
+        isFalse,
+      );
+      expect(
+        t.widget<SwitchListTile>(find.byType(SwitchListTile).last).value,
+        isTrue,
+      );
+      await tap(find.byType(CloseButton));
       await tap(find.text('Hint'));
       expect(find.textContaining('highlighted'), findsOneWidget);
-      await tap(find.byKey(const ValueKey('tile0')));
-      await tap(find.text('Undo'));
       await tap(find.byKey(const ValueKey('tile0')));
       await tap(find.text('Reset'));
       for (final l in groves) {
@@ -31,11 +47,18 @@ void main() {
         for (final i in l.solve(l.start)!) {
           await tap(find.byKey(ValueKey(i == l.phase ? 'sky' : 'tile$i')));
         }
-        expect(find.textContaining('fewest'), findsOneWidget);
+        expect(
+          find.text(l == groves.last ? 'Garden complete!' : 'Perfect bloom!'),
+          findsOneWidget,
+        );
+        await t.pump(const Duration(milliseconds: 1800));
+        expect(t.takeException(), isNull);
         if (l != groves.last) await tap(find.text('Next grove'));
       }
       await tap(find.text('Choose a grove'));
-      expect(find.text('First light'), findsOneWidget);
+      expect(find.text('Levels'), findsOneWidget);
+      await tap(find.text('Eternal spring').last);
+      expect(find.text('Reset'), findsOneWidget);
     },
   );
 }
