@@ -22,8 +22,8 @@ This workspace has Flutter 3.47.4 in `.tools/flutter`. On a fresh checkout, inst
 .\scripts\flutter.ps1 build web --no-pub
 ```
 
-The 30 levels and flow rules live in `lib/grove.dart`. Edit board drawing in `lib/board.dart`, menus in `lib/menus.dart`, garden artwork in `lib/pond.dart`, and play controls in `lib/main.dart`. Check each level's shortest solution after changing the layout. The phone test plays through every grove.
+The 54 levels and flow rules live in `lib/grove.dart`. From chapter 7, vines join pairs of dials that always turn together. To make more levels, `dart tool/generate.dart [seed] [seconds] [min par] [max par] [vines]` searches for solvable groves with no dead ends and prints them as code. Edit board drawing in `lib/board.dart`, menus in `lib/menus.dart`, garden artwork in `lib/pond.dart`, and play controls in `lib/main.dart`. Check each level's shortest solution after changing the layout. The phone test plays through every grove.
 
-The original six groves are open from the start. Finish level six to unlock level seven, then complete each new grove to open the next. The app stores one active puzzle, best scores, daily prizes and purchases locally. Rewards follow the device's calendar. Coins buy themes and single-grove guides. Hints are free.
+The first six groves are open from the start. Finish level six to unlock level seven, then complete each new grove to open the next. The app stores one active puzzle, best scores, daily prizes and purchases locally. Rewards follow the device's calendar. Coins buy themes and single-grove guides. Hints are free, but a hint or guide limits that attempt to two stars. Saves store levels by name, so the order in `lib/grove.dart` can change without breaking progress.
 
 Android uses `games.vht.bloom_flow` and iOS uses `games.vht.bloomFlow`. Set up independent signing credentials before distribution.

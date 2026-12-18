@@ -56,7 +56,7 @@ class _GardenState extends State<Garden> with TickerProviderStateMixin {
   int? hint;
   late final p = widget.progress ?? Progress();
   bool playing = false;
-  int reward = 0;
+  int reward = 0, stars = 0;
   Palette get palette => palettes[p.theme];
   void save() async {
     try {
@@ -138,6 +138,7 @@ class _GardenState extends State<Garden> with TickerProviderStateMixin {
   void showHint() {
     final path = l.solve(state);
     hint = path?.firstOrNull;
+    if (hint != null) p.assisted = true;
   }
 
   void guide() {
@@ -168,8 +169,48 @@ class _GardenState extends State<Garden> with TickerProviderStateMixin {
     vsync: this,
     duration: const Duration(milliseconds: 2350),
   );
+  // Plays the latest move: 0 when it starts, 1 when every stream has arrived.
+  late final flow = AnimationController(vsync: this, value: 1)
+    ..addListener(advance)
+    ..addStatusListener((status) {
+      if (status == AnimationStatus.completed) arrive();
+    });
+  late Motion motion = Motion.still(l, state);
+  // Flowers that bloomed on this move but whose streams are still flowing.
+  final pending = <int>{};
+  // The move won, and the celebration waits for the streams to finish.
+  bool waiting = false;
+  static const cellTime = 40, longestMove = 650;
+
+  // Opens each flower once both streams have flowed to it.
+  void advance() {
+    final t = flow.value * motion.end;
+    for (final k in [...pending]) {
+      if (t < (motion.blooms[k] ?? 0)) continue;
+      pending.remove(k);
+      growth[k].forward(from: 0);
+      if (!l.won(state)) {
+        widget.audio?.play(Cue.bloom);
+        HapticFeedback.lightImpact();
+      }
+    }
+  }
+
+  void arrive() {
+    for (final k in pending) {
+      growth[k].forward(from: 0);
+    }
+    pending.clear();
+    if (!waiting) return;
+    waiting = false;
+    celebration.forward(from: 0);
+    widget.audio?.play(Cue.finish);
+    HapticFeedback.mediumImpact();
+  }
+
   @override
   void dispose() {
+    flow.dispose();
     pulse.dispose();
     for (final controller in growth) {
       controller.dispose();
@@ -184,6 +225,7 @@ class _GardenState extends State<Garden> with TickerProviderStateMixin {
     if (p.active != i || reset) {
       if (p.active != i) p.guided = false;
       p.actions.clear();
+      p.assisted = p.guided;
     }
     p.active = i;
     playing = true;
@@ -197,6 +239,10 @@ class _GardenState extends State<Garden> with TickerProviderStateMixin {
     for (final controller in growth) {
       controller.value = 1;
     }
+    pending.clear();
+    waiting = false;
+    motion = Motion.still(l, state);
+    flow.value = 1;
     celebration.reset();
     if (reset) widget.audio?.play(Cue.reset);
     reward = 0;
@@ -211,35 +257,48 @@ class _GardenState extends State<Garden> with TickerProviderStateMixin {
       p.actions.add(i);
       moves++;
       hint = null;
+      // Finish showing the previous move first.
+      flow.value = 1;
       state = l.play(state, i);
       final fresh = state.grown ^ previous.grown;
-      for (int k = 0; k < l.flowers.length; k++) {
-        if (!reduce && fresh & (1 << k) != 0) growth[k].forward(from: 0);
-      }
-      if (l.won(state)) {
+      final won = l.won(state);
+      if (won) {
+        stars = Progress.rate(l.par, moves, assisted: p.assisted);
         reward = p.finish(index, moves);
-        if (reduce) {
+      }
+      final cue = i == l.phase
+          ? (state.night ? Cue.night : Cue.day)
+          : i < l.mirrors
+          ? Cue.mirror
+          : Cue.valve;
+      if (reduce) {
+        motion = Motion.still(l, state);
+        if (won) {
           celebration.value = 1;
-        } else {
-          celebration.forward(from: 0);
-        }
-        widget.audio?.play(Cue.finish);
-        HapticFeedback.mediumImpact();
-      } else {
-        if (fresh != 0) {
+          widget.audio?.play(Cue.finish);
+          HapticFeedback.mediumImpact();
+        } else if (fresh != 0) {
           widget.audio?.play(Cue.bloom);
           HapticFeedback.lightImpact();
         } else {
-          widget.audio?.play(
-            i == l.phase
-                ? (state.night ? Cue.night : Cue.day)
-                : i < l.mirrors
-                ? Cue.mirror
-                : Cue.valve,
-          );
+          widget.audio?.play(cue);
         }
-        if (p.guided) showHint();
+      } else {
+        final sky = i == l.phase;
+        motion = Motion(l, previous, state, lead: sky ? 1.5 : 3);
+        for (int k = 0; k < l.flowers.length; k++) {
+          if (fresh & (1 << k) == 0) continue;
+          growth[k].value = 0;
+          pending.add(k);
+        }
+        waiting = won;
+        widget.audio?.play(cue);
+        flow.duration = Duration(
+          milliseconds: math.min(motion.end * cellTime, longestMove).round(),
+        );
+        flow.forward(from: 0);
       }
+      if (!won && p.guided) showHint();
     });
   }
 
@@ -253,7 +312,7 @@ class _GardenState extends State<Garden> with TickerProviderStateMixin {
       title: const Text('How to play'),
       scrollable: true,
       content: const Text(
-        'Turn gold mirrors to guide light and blue valves to steer water. Arrows show which way each stream travels. Rocks block both.\n\nA pink bud needs sunlight and water together. A lilac bud needs moonlight and water. Switch the sky from the second grove onward.\n\nOpen flowers let water through and split light into three paths. They stay open.\n\nPar is the shortest solution. Earn three stars at par, two within two extra moves or one for finishing. Improve your best to earn more coins.\n\nHint is free. A guide from the shop highlights every move for one grove until you finish or switch groves.',
+        'Turn gold mirrors to guide light and blue valves to steer water. Arrows show which way each stream travels. Rocks block both.\n\nA pink bud needs sunlight and water together. A lilac bud needs moonlight and water. Switch the sky from the second grove onward.\n\nOpen flowers let water through and split light into three paths. They stay open.\n\nDials joined by a vine always turn together: tapping either one turns both.\n\nPar is the shortest solution. Earn three stars at par, two within two extra moves or one for finishing. Improve your best to earn more coins.\n\nHint is free. A guide from the shop highlights every move for one grove until you finish or switch groves. Using either limits that attempt to two stars. Reset to try again without help.',
       ),
       actions: [
         TextButton(
@@ -264,36 +323,46 @@ class _GardenState extends State<Garden> with TickerProviderStateMixin {
     ),
   );
   String get message {
-    if (hint != null)
-      return hint == l.phase
+    if (hint != null) {
+      final step = hint == l.phase
           ? 'Switch the sky.'
           : 'Turn the highlighted ${hint! < l.mirrors ? "mirror" : "valve"} once.';
+      return '$step Help limits this grove to two stars.';
+    }
     if (index == 0)
       return state.grown == 0
           ? 'Turn gold mirrors and blue valves to give each bud light and water together.'
           : 'The flower splits light and lets water through. Guide both to the last bud.';
-    if (index == 1)
-      return 'Pink needs sun. Lilac needs moonlight. Both need water to bloom.';
-    if (index == 5)
-      return 'Follow the arrows. Light and water travel side by side on shared paths.';
-    if (index >= 6)
-      return [
-        'Trace the water first. Open flowers let it through.',
-        'Each open flower sends light in three directions.',
-        'Follow the check marks. Each bud needs light and water together.',
-        'Lilac buds open at night. Pink buds open by day.',
-      ][index % 4];
-    return [
-      '',
-      '',
-      'Use the bottom valve to feed both sides, one at a time.',
-      'Grow flowers to split light toward the other buds.',
-      'Your flowers stay open when day turns to night.',
-    ][index];
+    return l.tip ??
+        const [
+          'Trace the water first. Open flowers let it through.',
+          'Each open flower sends light in three directions.',
+          'Follow the check marks. Each bud needs light and water together.',
+          'Lilac buds open at night. Pink buds open by day.',
+        ][index % 4];
+  }
+
+  // Screen-reader description of a mirror or valve: where it is, which way
+  // it slants and whether its stream currently reaches it.
+  String describe(int i, int at, FlowMap light, FlowMap water) {
+    final mirror = i < l.mirrors;
+    final slant = (state.bits >> i) & 1 == 1 ? 'down' : 'up';
+    final reached = (mirror ? light : water).paths.any((e) => e.$2 == at);
+    final other = l.partner(i);
+    final joined = other == null
+        ? ''
+        : ', joined by a vine to the ${other < l.mirrors ? "mirror" : "valve"} '
+              'at row ${l.controls[other] ~/ 10}, column ${l.controls[other] % 10}';
+    return '${mirror ? "Mirror" : "Valve"} at row ${at ~/ 10}, column ${at % 10}, '
+        'slanting $slant to the right'
+        '${reached ? ", ${mirror ? "lit" : "wet"}" : ""}'
+        '$joined'
+        '${hint == i ? ", suggested move" : ""}';
   }
 
   Widget board(double size) {
     final unit = size / (l.n * 100 + pad * 2);
+    final light = motion.light, water = motion.water;
     return SizedBox(
       width: size,
       height: size - (pad - topPad) * unit,
@@ -306,9 +375,13 @@ class _GardenState extends State<Garden> with TickerProviderStateMixin {
                   l,
                   state,
                   hint,
-                  pulse,
+                  MediaQuery.disableAnimationsOf(context)
+                      ? const AlwaysStoppedAnimation(0.0)
+                      : pulse,
                   growth,
                   palette.leaf,
+                  motion,
+                  flow,
                 ),
               ),
             ),
@@ -321,8 +394,7 @@ class _GardenState extends State<Garden> with TickerProviderStateMixin {
               height: 100 * unit,
               child: Semantics(
                 button: true,
-                label:
-                    '${i < l.mirrors ? "Mirror" : "Valve"} at row ${p ~/ 10}, column ${p % 10}',
+                label: describe(i, p, light, water),
                 child: GestureDetector(
                   key: ValueKey('tile$i'),
                   behavior: HitTestBehavior.opaque,
@@ -402,7 +474,7 @@ class _GardenState extends State<Garden> with TickerProviderStateMixin {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        'LEVEL ${index + 1}',
+                        'CHAPTER ${index ~/ 6 + 1}',
                         style: caption.copyWith(
                           color: gold,
                           letterSpacing: 1.7,
@@ -418,7 +490,7 @@ class _GardenState extends State<Garden> with TickerProviderStateMixin {
                   FittedBox(
                     fit: BoxFit.scaleDown,
                     child: Text(
-                      l.name,
+                      'Level ${index + 1}',
                       style: serif.copyWith(fontSize: 25, height: 1.18),
                     ),
                   ),
@@ -480,11 +552,8 @@ class _GardenState extends State<Garden> with TickerProviderStateMixin {
       return Results(
         animation: celebration,
         earned: reward,
-        stars: moves == l.par
-            ? 3
-            : moves <= l.par + 2
-            ? 2
-            : 1,
+        stars: stars,
+        helped: stars < Progress.rate(l.par, moves),
         last: index == groves.length - 1,
         next: index == groves.length - 1 ? menu : () => start(index + 1),
         replay: () => start(index, reset: true),
@@ -545,7 +614,7 @@ class _GardenState extends State<Garden> with TickerProviderStateMixin {
                   ? null
                   : () {
                       widget.audio?.play(Cue.hint);
-                      setState(showHint);
+                      update(showHint);
                     },
             ),
             if (p.guides > 0 || p.guided) ...[

@@ -28,6 +28,10 @@ const chapters = [
   'Orchid marsh',
   'Star gardens',
   'The glasshouse',
+  'Moonlit terraces',
+  'Tangled vines',
+  'Misty hollow',
+  'Crown of stars',
 ];
 
 class Coins extends StatelessWidget {
@@ -325,7 +329,9 @@ class _MainMenuState extends State<MainMenu>
                                 Text(
                                   next < 0
                                       ? 'All groves restored'
-                                      : groves[next].name,
+                                      : p.active != null
+                                      ? 'Level ${next + 1}'
+                                      : chapters[next ~/ 6],
                                   style: serif.copyWith(fontSize: 21),
                                 ),
                                 const SizedBox(height: 22),
@@ -499,69 +505,194 @@ void openLevels(
   ValueChanged<int> start,
   int chapter,
 ) {
-  sheet(
-    context,
-    'Levels',
-    p,
-    (ctx, refresh) => Column(
-      children: [
-        Row(
-          children: [
-            IconButton(
-              tooltip: 'Previous chapter',
-              onPressed: chapter > 0 ? () => refresh(() => chapter--) : null,
-              icon: const Icon(Icons.chevron_left),
-            ),
-            Expanded(
-              child: Column(
+  sheet(context, 'Levels', p, (ctx, refresh) {
+    void go(int c) {
+      if (c < 0 || c >= chapters.length) return;
+      HapticFeedback.selectionClick();
+      refresh(() => chapter = c);
+    }
+
+    final levels = [for (var i = chapter * 6; i < (chapter + 1) * 6; i++) i];
+    final earned = levels.fold(0, (n, i) => n + p.stars(i));
+    final locked = levels.where((i) => !p.unlocked(i)).firstOrNull;
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onHorizontalDragEnd: (d) {
+        final v = d.primaryVelocity ?? 0;
+        if (v.abs() > 250) go(chapter + (v < 0 ? 1 : -1));
+      },
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Column(
+            children: [
+              Row(
                 children: [
-                  Text(
-                    'CHAPTER ${chapter + 1} / ${chapters.length}',
-                    style: caption,
+                  IconButton(
+                    tooltip: 'Previous chapter',
+                    onPressed: chapter > 0 ? () => go(chapter - 1) : null,
+                    icon: const Icon(Icons.chevron_left),
                   ),
-                  Text(
-                    chapters[chapter],
-                    style: serif.copyWith(fontSize: 23),
-                    textAlign: TextAlign.center,
+                  Expanded(
+                    child: Column(
+                      children: [
+                        Text(
+                          'CHAPTER ${chapter + 1} / ${chapters.length}',
+                          style: caption,
+                        ),
+                        Text(
+                          chapters[chapter],
+                          style: serif.copyWith(fontSize: 23),
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: 2),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.star_rounded,
+                              color: gold,
+                              size: 16,
+                            ),
+                            Text(
+                              ' $earned / ${levels.length * 3}',
+                              style: const TextStyle(color: mint, fontSize: 13),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Next chapter',
+                    onPressed: chapter < chapters.length - 1
+                        ? () => go(chapter + 1)
+                        : null,
+                    icon: const Icon(Icons.chevron_right),
                   ),
                 ],
               ),
-            ),
-            IconButton(
-              tooltip: 'Next chapter',
-              onPressed: chapter < chapters.length - 1
-                  ? () => refresh(() => chapter++)
-                  : null,
-              icon: const Icon(Icons.chevron_right),
-            ),
-          ],
-        ),
-        const SizedBox(height: 16),
-        for (int i = chapter * 6; i < (chapter + 1) * 6; i++)
-          rowTile(
-            CircleAvatar(
-              radius: 18,
-              backgroundColor: i == p.next ? gold : ink,
-              foregroundColor: i == p.next ? ink : mint,
-              child: Text('${i + 1}'),
-            ),
-            groves[i].name,
-            !p.unlocked(i)
-                ? 'Finish level $i to unlock'
-                : p.active == i
-                ? 'Resume · ${p.actions.length} moves'
-                : 'Par ${groves[i].par}${p.best[i] == null ? "" : "  ·  Best ${p.best[i]}"}',
-            p.unlocked(i)
-                ? Stars(p.stars(i))
-                : const Icon(Icons.lock_outline, color: mint),
-            tap: !p.unlocked(i)
-                ? null
-                : () {
-                    Navigator.pop(ctx);
-                    start(i);
-                  },
+              const SizedBox(height: 16),
+              GridView.count(
+                crossAxisCount: 3,
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                mainAxisSpacing: 10,
+                crossAxisSpacing: 10,
+                childAspectRatio: 1.05,
+                children: [
+                  for (final i in levels)
+                    levelTile(p, i, () {
+                      Navigator.pop(ctx);
+                      start(i);
+                    }),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  for (var c = 0; c < chapters.length; c++)
+                    AnimatedContainer(
+                      duration: const Duration(milliseconds: 200),
+                      margin: const EdgeInsets.symmetric(horizontal: 3),
+                      width: c == chapter ? 18 : 7,
+                      height: 7,
+                      decoration: BoxDecoration(
+                        color: c == chapter ? gold : panel,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                ],
+              ),
+              if (locked != null) ...[
+                const SizedBox(height: 12),
+                Text(
+                  'Finish level $locked to unlock level ${locked + 1}',
+                  style: const TextStyle(color: mint),
+                ),
+              ],
+              const SizedBox(height: 8),
+            ],
           ),
-      ],
+        ),
+      ),
+    );
+  });
+}
+
+// One level in the grid: its number, then stars, a lock, or Play/Resume
+// for the level the player is on.
+Widget levelTile(Progress p, int i, VoidCallback start) {
+  final open = p.unlocked(i), current = i == p.next;
+  final resume = p.active == i;
+  return Semantics(
+    button: open,
+    label:
+        'Level ${i + 1}, '
+        '${!open
+            ? "locked"
+            : current
+            ? (resume ? "in progress" : "next to play")
+            : "${p.stars(i)} of 3 stars"}',
+    excludeSemantics: true,
+    child: Material(
+      color: current ? gold : panel,
+      borderRadius: BorderRadius.circular(20),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        key: ValueKey('level$i'),
+        onTap: open ? start : null,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: current
+                  ? const Color(0xffffe59d)
+                  : open
+                  ? mint.withAlpha(50)
+                  : Colors.transparent,
+            ),
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(
+                '${i + 1}',
+                style: serif.copyWith(
+                  fontSize: 34,
+                  height: 1.1,
+                  color: current
+                      ? ink
+                      : open
+                      ? cream
+                      : mint.withAlpha(90),
+                ),
+              ),
+              const SizedBox(height: 6),
+              if (current)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.play_arrow_rounded, color: ink, size: 17),
+                    Text(
+                      resume ? ' Resume' : ' Play',
+                      style: const TextStyle(
+                        color: ink,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ],
+                )
+              else if (open)
+                Stars(p.stars(i), size: 17)
+              else
+                Icon(Icons.lock_outline, color: mint.withAlpha(120), size: 18),
+            ],
+          ),
+        ),
+      ),
     ),
   );
 }

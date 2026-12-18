@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'grove.dart';
 
@@ -20,37 +21,115 @@ typedef Milestone = ({
   int prize,
 });
 
+// Level order before version 2 saves. Older saves stored levels by position
+// in this list; newer saves store them by name, so levels can be reordered.
+const legacyOrder = [
+  'First light',
+  'Moon lilies',
+  'Forked river',
+  'Silver cascade',
+  'The twin canopies',
+  'Parallel springs',
+  'High meadow',
+  'Rain garden',
+  'Lilac bend',
+  'Dappled steps',
+  'Honey brook',
+  'Pale iris',
+  'Orchid pool',
+  'Low tide',
+  'Dragonfly reeds',
+  'The lookout',
+  'Water stairs',
+  'Wild mint',
+  'Starfall',
+  'Two lanterns',
+  'Crescent path',
+  'Midnight rain',
+  'Firefly hollow',
+  'Velvet sky',
+  'Glass orchard',
+  'Rosy fingers',
+  'Light maze',
+  'Dawn chorus',
+  'The four mirrors',
+  'Eternal spring',
+];
+
 class Progress {
   final SharedPreferences? _storage;
   Progress([this._storage]);
-  static const key = 'garden.v1';
+  static const key = 'garden.v1', version = 2;
   int coins = 0, theme = 0, guides = 0, day = 0, claims = 0;
   int? lastDay, active;
-  bool sound = true, music = true, guided = false;
+  // assisted: a hint or guide was used in the current attempt.
+  bool sound = true, music = true, guided = false, assisted = false;
   final actions = <int>[];
   final owned = {0}, collected = <int>{};
   final best = <int, int>{};
+  // Levels whose best result was earned with a hint or guide.
+  final hinted = <int>{};
 
   static Progress read(SharedPreferences storage) {
     final raw = storage.getString(key);
-    final p = Progress(storage);
-    if (raw == null) return p;
-    final data = jsonDecode(raw) as Map<String, dynamic>;
-    p.coins = data['coins'];
-    p.guides = data['guides'];
-    p.theme = data['theme'];
-    p.day = data['day'];
-    p.claims = data['claims'];
-    p.lastDay = data['lastDay'];
-    p.active = data['active'];
-    p.guided = data['guided'];
-    p.sound = data['effects'] ?? true;
-    p.music = data['music'] ?? true;
-    p.actions.addAll(List<int>.from(data['actions']));
-    p.owned.addAll(List<int>.from(data['owned']));
-    p.collected.addAll(List<int>.from(data['collected']));
-    (data['best'] as Map).forEach((i, v) => p.best[int.parse(i)] = v);
-    return p;
+    if (raw == null) return Progress(storage);
+    try {
+      return Progress(storage).._load(jsonDecode(raw) as Map<String, dynamic>);
+    } catch (_) {
+      // Keep the unreadable save aside and start fresh instead of crashing.
+      storage.setString('$key.unreadable', raw);
+      return Progress(storage);
+    }
+  }
+
+  void _load(Map<String, dynamic> data) {
+    T value<T>(String k, T fallback) => data[k] is T ? data[k] as T : fallback;
+    List<int> ints(String k) =>
+        value<List>(k, const []).whereType<int>().toList();
+    final legacy = value<int>('version', 1) < version;
+    final names = {for (final (i, g) in groves.indexed) g.name: i};
+    int? level(Object? id) => legacy
+        ? (id is int && id >= 0 && id < legacyOrder.length
+              ? names[legacyOrder[id]]
+              : null)
+        : names[id];
+
+    coins = value('coins', 0).clamp(0, 1 << 30);
+    guides = value('guides', 0).clamp(0, 1 << 30);
+    claims = value('claims', 0).clamp(0, 1 << 30);
+    owned.addAll(ints('owned').where((i) => i >= 0 && i < themePrices.length));
+    theme = value('theme', 0);
+    if (!owned.contains(theme)) theme = 0;
+    day = value('day', 0).clamp(0, dailyPrizes.length);
+    lastDay = data['lastDay'] is int ? data['lastDay'] as int : null;
+    if (day == 0) lastDay = null;
+    sound = value('effects', true);
+    music = value('music', true);
+    collected.addAll(
+      ints('collected').where((i) => i >= 0 && i < badges.length),
+    );
+
+    final scores = value<Map>('best', const {});
+    scores.forEach((id, moves) {
+      final i = level(legacy ? int.tryParse('$id') : id);
+      if (i != null && moves is int && moves >= groves[i].par) best[i] = moves;
+    });
+    for (final id in value<List>('hinted', const [])) {
+      final i = level(id);
+      if (i != null && best.containsKey(i)) hinted.add(i);
+    }
+
+    active = level(data['active']);
+    final current = active == null ? null : groves[active!];
+    final moves = ints('actions');
+    if (current != null &&
+        moves.every((a) => a >= 0 && a < current.totalActions)) {
+      actions.addAll(moves);
+      guided = value('guided', false);
+      assisted = value('assisted', guided);
+    } else {
+      active = null;
+    }
   }
 
   Future<bool> save() async {
@@ -58,54 +137,67 @@ class Progress {
     return _storage.setString(
       key,
       jsonEncode({
+        'version': version,
         'coins': coins,
         'guides': guides,
         'theme': theme,
         'day': day,
         'claims': claims,
         'lastDay': lastDay,
-        'active': active,
+        'active': active == null ? null : groves[active!].name,
         'guided': guided,
+        'assisted': assisted,
         'effects': sound,
         'music': music,
         'actions': actions,
         'owned': owned.toList(),
         'collected': collected.toList(),
-        'best': {for (final e in best.entries) e.key.toString(): e.value},
+        'best': {for (final e in best.entries) groves[e.key].name: e.value},
+        'hinted': [for (final i in hinted) groves[i].name],
       }),
     );
   }
 
-  bool unlocked(int i) => i < 6 || best.containsKey(i - 1);
+  bool unlocked(int i) =>
+      i < 6 || best.containsKey(i - 1) || best.containsKey(i);
   int get next {
     if (active != null) return active!;
-    final frontier = best.keys.fold(0, (n, i) => i >= n ? i + 1 : n);
-    if (frontier < groves.length) return frontier;
     for (var i = 0; i < groves.length; i++) {
-      if (!best.containsKey(i)) return i;
+      if (!best.containsKey(i) && unlocked(i)) return i;
     }
     return -1;
   }
 
-  int stars(int i) {
-    if (!best.containsKey(i)) return 0;
-    final extra = best[i]! - groves[i].par;
-    return extra == 0
+  // Three stars at par, two within two extra moves, otherwise one.
+  // A hint or guide limits the result to two stars.
+  static int rate(int par, int moves, {bool assisted = false}) {
+    final extra = moves - par;
+    final stars = extra <= 0
         ? 3
         : extra <= 2
         ? 2
         : 1;
+    return assisted ? math.min(stars, 2) : stars;
   }
+
+  int stars(int i) => best.containsKey(i)
+      ? rate(groves[i].par, best[i]!, assisted: hinted.contains(i))
+      : 0;
 
   int get totalStars => best.keys.fold(0, (n, i) => n + stars(i));
   int finish(int i, int moves) {
     final old = stars(i);
-    if (!best.containsKey(i) || moves < best[i]!) best[i] = moves;
+    final now = rate(groves[i].par, moves, assisted: assisted);
+    if (!best.containsKey(i) || now > old || (now == old && moves < best[i]!)) {
+      best[i] = moves;
+      assisted ? hinted.add(i) : hinted.remove(i);
+    }
     final earned = (old == 0 ? 10 : 0) + 5 * (stars(i) - old);
     coins += earned;
     active = null;
     actions.clear();
     guided = false;
+    assisted = false;
     return earned;
   }
 

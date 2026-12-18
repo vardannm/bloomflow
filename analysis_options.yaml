@@ -3,3 +3,6 @@ analyzer:
     - build/**
     - .tools/**
     - .pub-cache/**
+    - android/**
+    - ios/**
+    - web/**

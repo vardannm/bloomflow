@@ -40,20 +40,163 @@ Paint shade(Rect r, Color a, Color b) => Paint()
     colors: [a, b],
   ).createShader(r);
 
+// How the board changes from one position to the next. Times are in cells:
+// a stream takes one unit to cross a cell. During the lead the turned dials
+// rotates and streams the move cut off fade out. Then the new streams flow
+// out from where they changed. A bud that blooms opens once both streams
+// reach it, and light or water continues past it only after that.
+class Motion {
+  final Position before, after;
+  final double lead;
+  late final FlowMap light, water, oldLight, oldWater;
+  // Start time of each segment the move added. Missing means it was
+  // already there.
+  final _start = <bool, Map<Edge, double>>{false: {}, true: {}};
+  // Flower index to the time it opens, for flowers that bloom on this move.
+  final blooms = <int, double>{};
+  double end = 0;
+
+  Motion.still(Grove l, Position s) : this(l, s, s);
+
+  Motion(Grove l, this.before, this.after, {this.lead = 0}) {
+    light = l.trace(after, false);
+    water = l.trace(after, true);
+    oldLight = before == after ? light : l.trace(before, false);
+    oldWater = before == after ? water : l.trace(before, true);
+    if (before != after) _time(l);
+  }
+
+  bool get _skyChanged => before.night != after.night;
+
+  // For each segment, the segments whose stream continues into it.
+  final _feeders = <bool, Map<Edge, List<Edge>>>{false: {}, true: {}};
+
+  void _time(Grove l) {
+    for (final wet in [false, true]) {
+      final paths = (wet ? water : light).paths, present = paths.toSet();
+      for (final e in paths) {
+        final (p, q) = e;
+        final d = Grove.steps.indexOf(q - p);
+        for (final next in l.onward(after, wet, q, d)) {
+          final f = (q, q + Grove.steps[next]);
+          if (present.contains(f)) (_feeders[wet]![f] ??= []).add(e);
+        }
+      }
+    }
+    for (final wet in [false, true]) {
+      // Sunlight and moonlight differ, so after a sky switch every light
+      // segment is new even where it follows the old path.
+      final old = !wet && _skyChanged
+          ? const <Edge>{}
+          : (wet ? oldWater : oldLight).paths.toSet();
+      for (final e in (wet ? water : light).paths) {
+        if (!old.contains(e)) _start[wet]![e] = double.infinity;
+      }
+    }
+    final fresh = [
+      for (var k = 0; k < l.flowers.length; k++)
+        if ((after.grown & ~before.grown) >> k & 1 == 1) k,
+    ];
+    // Relax until nothing gets earlier. Times only decrease, in whole
+    // cells from the lead, so this stops.
+    for (var changed = true; changed;) {
+      changed = false;
+      for (final k in fresh) {
+        final at = math.max(
+          reach(false, l.flowers[k]),
+          reach(true, l.flowers[k]),
+        );
+        if (blooms[k] != at) {
+          blooms[k] = at;
+          changed = true;
+        }
+      }
+      for (final wet in [false, true]) {
+        final starts = _start[wet]!, source = l.source(after, wet);
+        for (final e in starts.keys.toList()) {
+          final p = e.$1, k = l.flowers.indexOf(p);
+          // Starts once a stream heading into it has crossed the cell before.
+          var from = p == source ? 0.0 : double.infinity;
+          for (final f in _feeders[wet]![e] ?? const <Edge>[]) {
+            from = math.min(from, start(wet, f) + 1);
+          }
+          if (blooms.containsKey(k)) from = math.max(from, blooms[k]!);
+          final time = math.max(lead, from);
+          if (time < starts[e]!) {
+            starts[e] = time;
+            changed = true;
+          }
+        }
+      }
+    }
+    end = lead;
+    for (final times in [
+      ..._start.values.map((m) => m.values),
+      blooms.values,
+    ]) {
+      for (final time in times) {
+        if (time.isFinite) end = math.max(end, time + 1);
+      }
+    }
+  }
+
+  // When a stream has fully arrived at a cell: minus infinity if it was
+  // already there, infinity if it never gets there.
+  double reach(bool wet, int cell) {
+    var best = double.infinity;
+    for (final e in (wet ? water : light).paths) {
+      if (e.$2 != cell) continue;
+      final start = _start[wet]![e];
+      if (start == null) return double.negativeInfinity;
+      best = math.min(best, start + 1);
+    }
+    return best;
+  }
+
+  double start(bool wet, Edge e) => _start[wet]![e] ?? double.negativeInfinity;
+
+  // How much of a segment to draw at time t, from 0 to 1.
+  double shown(bool wet, Edge e, double t) =>
+      (t - start(wet, e)).clamp(0.0, 1.0);
+
+  bool reached(bool wet, int cell, double t) => reach(wet, cell) <= t;
+
+  // Old segments the move took away, which fade during the lead.
+  Iterable<Edge> removed(bool wet) {
+    if (!wet && _skyChanged) return oldLight.paths;
+    final now = (wet ? water : light).paths.toSet();
+    return (wet ? oldWater : oldLight).paths.where((e) => !now.contains(e));
+  }
+
+  double fade(double t) => lead == 0 ? 0 : 1 - (t / lead).clamp(0.0, 1.0);
+  double turn(double t) => lead == 0 ? 1 : (t / lead).clamp(0.0, 1.0);
+}
+
 class GardenPainter extends CustomPainter {
   final Grove l;
   final Position s;
   final FlowMap light, water;
   final int? hint;
-  final Animation<double> pulse;
+  final Animation<double> pulse, flow;
   final List<Animation<double>> growth;
   final Color leaf;
-  GardenPainter(this.l, this.s, this.hint, this.pulse, this.growth, this.leaf)
-    : light = l.trace(s, false),
-      water = l.trace(s, true),
-      super(repaint: Listenable.merge([pulse, ...growth]));
+  final Motion motion;
+  GardenPainter(
+    this.l,
+    this.s,
+    this.hint,
+    this.pulse,
+    this.growth,
+    this.leaf,
+    this.motion,
+    this.flow,
+  ) : light = motion.light,
+      water = motion.water,
+      super(repaint: Listenable.merge([pulse, flow, ...growth]));
   late Canvas c;
   late double board;
+  late Rect grid;
+  double get t => flow.value * motion.end;
   Color get ray => s.night ? violet : gold;
   void circle(Offset p, double r, Color color) =>
       c.drawCircle(p, r, fill(color));
@@ -84,7 +227,7 @@ class GardenPainter extends CustomPainter {
     c.save();
     c.scale(size.width / (board + 2 * pad));
     c.translate(pad, topPad);
-    final grid = Rect.fromLTWH(0, 0, board, board);
+    grid = Rect.fromLTWH(0, 0, board, board);
     pill(
       grid.inflate(10).shift(const Offset(0, 7)),
       27,
@@ -109,28 +252,32 @@ class GardenPainter extends CustomPainter {
           });
       }
     }
+    // Vines sit under the streams. One brightens while its dials turn.
+    final changed = motion.before.bits ^ motion.after.bits;
+    for (final (a, b) in l.links) {
+      final busy = changed >> a & 1 == 1;
+      vine(
+        cell(l.controls[a]),
+        cell(l.controls[b]),
+        busy ? math.sin(math.pi * motion.turn(t)) : 0,
+      );
+    }
+    // Streams the move cut off fade while the dial turns, then the new ones
+    // flow out from where they changed.
+    final fade = motion.fade(t);
+    if (fade > 0) {
+      final was = motion.oldWater.edges.intersection(motion.oldLight.edges);
+      for (final wet in [true, false]) {
+        for (final e in motion.removed(wet)) {
+          segment(e, wet, motion.before, was, 1, fade);
+        }
+      }
+    }
     final shared = water.edges.intersection(light.edges);
     for (final wet in [true, false]) {
-      final data = wet ? water : light;
-      for (final (a, b) in data.paths) {
-        final d = direction(a, b);
-        final shift = lane(d, wet, shared.contains(a < b ? (a, b) : (b, a)));
-        var start = cell(a), end = cell(b);
-        final entry = a == l.source(s, wet);
-        if (entry) start = emitter(l, s, wet);
-        if (!grid.contains(end)) end = cell(a) + d * 54;
-        final length = (end - start).distance;
-        final k = math.min(length * .30, 31.0);
-        final from = start + (l.controls.contains(a) ? Offset.zero : shift);
-        final to = end + (l.controls.contains(b) ? Offset.zero : shift);
-        final path = Path()..moveTo(from.dx, from.dy);
-        for (final p in [start + d * k + shift, end - d * k + shift, to]) {
-          path.lineTo(p.dx, p.dy);
-        }
-        final color = wet ? blue : ray;
-        c.drawPath(path, line(color.withValues(alpha: .15), wet ? 21 : 17));
-        c.drawPath(path, line(color, wet ? 11 : 8));
-        c.drawPath(path, line(wet ? const Color(0xffb2faff) : cream, 3));
+      for (final e in (wet ? water : light).paths) {
+        final shown = motion.shown(wet, e, t);
+        if (shown > 0) segment(e, wet, s, shared, shown, 1);
       }
     }
     for (final p in l.rocks) {
@@ -188,6 +335,7 @@ class GardenPainter extends CustomPainter {
         final back = data.paths.contains((b, a));
         final end = cell(b);
         if (!grid.contains(end)) continue;
+        if (motion.shown(wet, (a, b), t) < 1) continue;
         final shift = math.sin(pulse.value * 2 * math.pi) * (back ? 1 : 3.5);
         final center = first ? source + d * 54 : cell(a) + d * (back ? 39 : 50);
         at(center + side + d * shift, () {
@@ -202,6 +350,79 @@ class GardenPainter extends CustomPainter {
       }
     }
     c.restore();
+  }
+
+  // One step of a stream from cell a to cell b in position [at], drawn up to
+  // [shown] of its length with the given opacity.
+  void segment(
+    Edge e,
+    bool wet,
+    Position at,
+    Set<Edge> shared,
+    double shown,
+    double alpha,
+  ) {
+    final (a, b) = e;
+    final d = direction(a, b);
+    final shift = lane(d, wet, shared.contains(a < b ? (a, b) : (b, a)));
+    var start = cell(a), end = cell(b);
+    if (a == l.source(at, wet)) start = emitter(l, at, wet);
+    if (!grid.contains(end)) end = cell(a) + d * 54;
+    final length = (end - start).distance;
+    final k = math.min(length * .30, 31.0);
+    final from = start + (l.controls.contains(a) ? Offset.zero : shift);
+    final to = end + (l.controls.contains(b) ? Offset.zero : shift);
+    var path = Path()..moveTo(from.dx, from.dy);
+    for (final p in [start + d * k + shift, end - d * k + shift, to]) {
+      path.lineTo(p.dx, p.dy);
+    }
+    if (shown < 1) {
+      final metric = path.computeMetrics().first;
+      path = metric.extractPath(0, metric.length * shown);
+    }
+    final color = wet ? blue : (at.night ? violet : gold);
+    final core = wet ? const Color(0xffb2faff) : cream;
+    c.drawPath(path, line(color.withValues(alpha: .15 * alpha), wet ? 21 : 17));
+    c.drawPath(path, line(color.withValues(alpha: alpha), wet ? 11 : 8));
+    c.drawPath(path, line(core.withValues(alpha: alpha), 3));
+  }
+
+  // A vine between two dials that turn together, gently curved so it does
+  // not hide a stream running along the same row or column.
+  void vine(Offset a, Offset b, double lively) {
+    final d = b - a;
+    final bend =
+        (a + b) / 2 +
+        Offset(-d.dy, d.dx) / d.distance * math.min(30.0, d.distance * .16);
+    final path = Path()
+      ..moveTo(a.dx, a.dy)
+      ..quadraticBezierTo(bend.dx, bend.dy, b.dx, b.dy);
+    final green = Color.lerp(
+      const Color(0xff5fae63),
+      const Color(0xffd6ffa8),
+      lively,
+    )!;
+    c.drawPath(path, line(const Color(0xc0051923), 12 + 4 * lively));
+    c.drawPath(path, line(green, 6 + 2 * lively));
+    final metric = path.computeMetrics().first;
+    final count = math.max(2, metric.length ~/ 70);
+    for (var j = 1; j <= count; j++) {
+      final tangent = metric.getTangentForOffset(
+        metric.length * j / (count + 1),
+      )!;
+      at(tangent.position, () {
+        c.rotate(-tangent.angle);
+        c.scale(1, j.isEven ? 1 : -1);
+        c.rotate(-.6);
+        final leaf = Path()
+          ..moveTo(0, 0)
+          ..quadraticBezierTo(5, -11, 17, -11)
+          ..quadraticBezierTo(14, -1, 0, 0);
+        c.drawPath(leaf, fill(const Color(0xff051923)));
+        c.translate(1, -1);
+        c.drawPath(leaf, fill(green));
+      });
+    }
   }
 
   void symbol(bool wet, bool moon) {
@@ -275,15 +496,19 @@ class GardenPainter extends CustomPainter {
       circle(Offset.fromDirection(math.pi * k / 4, 33), 1.7, ink);
     }
     final p = l.controls[i];
+    // The other stream passes straight through.
     for (final (a, b) in (wet ? light : water).paths) {
-      if (b == p)
+      if (b == p && motion.shown(!wet, (a, b), t) >= 1)
         c.drawLine(
           direction(a, b) * -36,
           direction(a, b) * 36,
           line(wet ? ray : blue, 5),
         );
     }
-    c.rotate((s.bits >> i & 1) == 1 ? math.pi / 4 : -math.pi / 4);
+    final angle = (s.bits >> i & 1) == 1 ? math.pi / 4 : -math.pi / 4;
+    final turned = (motion.before.bits ^ motion.after.bits) >> i & 1 == 1;
+    final turn = turned ? motion.turn(t) : 1.0;
+    c.rotate(angle * (2 * Curves.easeOutBack.transform(turn) - 1));
     const r = Rect.fromLTWH(-38, -8, 76, 16);
     pill(r.inflate(2), 6, fill(ink));
     pill(r, 6, shade(r, cream, hue));
@@ -300,7 +525,10 @@ class GardenPainter extends CustomPainter {
   }
 
   void plant(int k) {
-    final p = l.flowers[k], moon = l.moonBud(k), opened = s.grown >> k & 1 == 1;
+    final p = l.flowers[k], moon = l.moonBud(k);
+    // A flower that bloomed this move stays a bud until both streams reach it.
+    final waiting = growth[k].value == 0 && growth[k].isDismissed;
+    final opened = s.grown >> k & 1 == 1 && !waiting;
     final tint = moon ? violet : const Color(0xffff7796);
     at(const Offset(0, 25), () => leaves(1));
     if (opened) {
@@ -377,9 +605,7 @@ class GardenPainter extends CustomPainter {
         c.restore();
       }
       for (final wet in [false, true]) {
-        final ok = wet
-            ? water.targets.contains(p)
-            : light.targets.contains(p) && moon == s.night;
+        final ok = motion.reached(wet, p, t) && (wet || moon == s.night);
         at(Offset(wet ? 25 : -25, -27), () {
           circle(Offset.zero, 16, ink);
           if (ok) {

@@ -6,7 +6,8 @@ import 'menus.dart';
 class Results extends StatelessWidget {
   final Animation<double> animation;
   final int earned, stars;
-  final bool last;
+  // helped: a hint or guide kept this run below its earned stars.
+  final bool last, helped;
   final VoidCallback next, replay;
   const Results({
     super.key,
@@ -14,6 +15,7 @@ class Results extends StatelessWidget {
     required this.earned,
     required this.stars,
     required this.last,
+    this.helped = false,
     required this.next,
     required this.replay,
   });
@@ -72,6 +74,12 @@ class Results extends StatelessWidget {
               ],
             ),
           ),
+          if (helped)
+            const Text(
+              'Finished with help. Replay without hints for three stars.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: mint, fontSize: 14),
+            ),
           const SizedBox(height: 16),
           Row(
             children: [

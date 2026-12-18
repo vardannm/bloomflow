@@ -42,8 +42,9 @@ void main() {
       expect(find.textContaining('highlighted'), findsOneWidget);
       await tap(find.byKey(const ValueKey('tile0')));
       await tap(find.text('Reset'));
-      for (final l in groves) {
-        expect(find.text(l.name), findsOneWidget);
+      for (final (i, l) in groves.indexed) {
+        expect(find.text('Level ${i + 1}'), findsOneWidget);
+        expect(find.text(l.name), findsNothing);
         for (final i in l.solve(l.start)!) {
           await tap(find.byKey(ValueKey(i == l.phase ? 'sky' : 'tile$i')));
         }
@@ -57,7 +58,8 @@ void main() {
       }
       await tap(find.text('Choose a grove'));
       expect(find.text('Levels'), findsOneWidget);
-      await tap(find.text('Eternal spring').last);
+      expect(find.text('CHAPTER 9 / 9'), findsOneWidget);
+      await tap(find.byKey(ValueKey('level${groves.length - 1}')));
       expect(find.text('Reset'), findsOneWidget);
     },
   );

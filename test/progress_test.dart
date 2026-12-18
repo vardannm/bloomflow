@@ -1,4 +1,6 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:bloom_flow/grove.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:bloom_flow/main.dart';
@@ -25,11 +27,12 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final storage = await SharedPreferences.getInstance();
     final p = Progress.read(storage);
+    final par = groves[5].par;
     expect(p.unlocked(6), isFalse);
-    expect(p.finish(5, 12), 15);
+    expect(p.finish(5, par + 3), 15);
     expect(p.unlocked(6), isTrue);
-    expect(p.finish(5, 7), 10);
-    expect(p.finish(5, 10), 0);
+    expect(p.finish(5, par), 10);
+    expect(p.finish(5, par + 1), 0);
     p.collect(0);
     p.collect(0);
     p.useTheme(1);
@@ -45,13 +48,91 @@ void main() {
     await p.save();
     await storage.reload();
     final saved = Progress.read(storage);
-    expect(saved.best, {5: 7});
+    expect(saved.best, {5: par});
     expect(saved.collected, {0, 1});
     expect(saved.theme, 1);
     expect(saved.owned, {0, 1});
     expect(saved.guides, 1);
     expect(saved.coins, 20);
     expect(saved.available(2), isFalse);
+  });
+  test('Help limits stars until the grove is solved without it', () {
+    final p = Progress();
+    final par = groves[0].par;
+    p.assisted = true;
+    expect(p.finish(0, par), 20);
+    expect(p.stars(0), 2);
+    expect(p.assisted, isFalse);
+    p.assisted = true;
+    expect(p.finish(0, par), 0);
+    expect(p.finish(0, par + 1), 0);
+    expect(p.stars(0), 2);
+    expect(p.finish(0, par), 5);
+    expect(p.stars(0), 3);
+    p.assisted = true;
+    expect(p.finish(0, par), 0);
+    expect(p.stars(0), 3);
+  });
+  test('Saves from the old level order keep their progress', () async {
+    SharedPreferences.setMockInitialValues({
+      Progress.key: jsonEncode({
+        'coins': 50,
+        'guides': 1,
+        'theme': 0,
+        'day': 2,
+        'claims': 2,
+        'lastDay': 9,
+        'active': 4,
+        'guided': true,
+        'actions': [0, 3],
+        'owned': [0],
+        'collected': [0],
+        // Old positions: Forked river, Silver cascade, Parallel springs.
+        'best': {'2': 8, '3': 9, '5': 7},
+      }),
+    });
+    final storage = await SharedPreferences.getInstance();
+    final p = Progress.read(storage);
+    int at(String name) => groves.indexWhere((g) => g.name == name);
+    expect(p.best, {
+      at('Forked river'): 8,
+      at('Silver cascade'): 9,
+      at('Parallel springs'): 7,
+    });
+    expect(p.active, at('The twin canopies'));
+    expect(p.actions, [0, 3]);
+    expect(p.guided && p.assisted, isTrue);
+    expect(p.unlocked(at('Forked river')), isTrue);
+    expect(p.next, at('The twin canopies'));
+    await p.save();
+    final again = Progress.read(storage);
+    expect(again.best, p.best);
+    expect(again.active, p.active);
+  });
+  test('An unreadable save starts fresh and is kept aside', () async {
+    SharedPreferences.setMockInitialValues({Progress.key: '{"coins": oops'});
+    final storage = await SharedPreferences.getInstance();
+    final p = Progress.read(storage);
+    expect(p.coins, 0);
+    expect(storage.getString('${Progress.key}.unreadable'), '{"coins": oops');
+    SharedPreferences.setMockInitialValues({
+      Progress.key: jsonEncode({
+        'version': 2,
+        'coins': 'many',
+        'theme': 3,
+        'day': 40,
+        'active': 'No such grove',
+        'actions': [1],
+        'best': {'First light': 4, 'Gone': 3},
+      }),
+    });
+    final odd = Progress.read(await SharedPreferences.getInstance());
+    expect(odd.coins, 0);
+    expect(odd.theme, 0);
+    expect(odd.day, dailyPrizes.length);
+    expect(odd.active, isNull);
+    expect(odd.actions, isEmpty);
+    expect(odd.best, {0: 4});
   });
   testWidgets('Small phone menu, claim prizes, shop, guided play and resume', (
     t,
@@ -86,10 +167,30 @@ void main() {
     expect(p.guides, 1);
     await close();
     await tap(find.text('Levels'));
+    // Swiping left shows the next chapter, swiping right the previous one.
+    await t.fling(
+      find.byKey(const ValueKey('level3')),
+      const Offset(-200, 0),
+      800,
+    );
+    await t.pump(const Duration(milliseconds: 400));
+    expect(find.text('CHAPTER 2 / 9'), findsOneWidget);
+    await t.fling(
+      find.byKey(const ValueKey('level9')),
+      const Offset(200, 0),
+      800,
+    );
+    await t.pump(const Duration(milliseconds: 400));
+    expect(find.text('CHAPTER 1 / 9'), findsOneWidget);
     await tap(find.byTooltip('Next chapter'));
-    expect(find.text('Finish level 6 to unlock'), findsOneWidget);
+    expect(find.text('Finish level 6 to unlock level 7'), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('level6')));
+    await t.pump();
+    // A locked tile does nothing, so the picker stays open.
+    expect(find.byKey(const ValueKey('level6')), findsOneWidget);
     await tap(find.byTooltip('Previous chapter'));
-    await tap(find.text('Moon lilies').last);
+    expect(find.text('Moon lilies'), findsNothing);
+    await tap(find.byKey(const ValueKey('level1')));
     await tap(find.text('Guide 1'));
     await tap(find.byKey(const ValueKey('tile0')));
     await tap(find.byTooltip('Main menu'));
