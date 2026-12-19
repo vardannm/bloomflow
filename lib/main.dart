@@ -13,13 +13,25 @@ import 'tutorial.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final progress = Progress.read(await SharedPreferences.getInstance());
-  runApp(
-    BloomFlow(
-      progress: progress,
-      audio: GardenAudio(progress.music, progress.sound),
-    ),
-  );
+  // A plugin that stalls or fails on some phone must not keep the game from
+  // starting: without storage it plays without saving, and without audio it
+  // plays silently.
+  Progress progress;
+  try {
+    progress = Progress.read(
+      await SharedPreferences.getInstance().timeout(const Duration(seconds: 3)),
+    );
+  } catch (e) {
+    debugPrint('Saving unavailable: $e');
+    progress = Progress();
+  }
+  GardenAudio? audio;
+  try {
+    audio = GardenAudio(progress.music, progress.sound);
+  } catch (e) {
+    debugPrint('Audio unavailable: $e');
+  }
+  runApp(BloomFlow(progress: progress, audio: audio));
 }
 
 class BloomFlow extends StatelessWidget {

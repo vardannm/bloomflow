@@ -322,6 +322,20 @@ class GardenPainter extends CustomPainter {
     for (var i = 0; i < l.flowers.length; i++) {
       at(cell(l.flowers[i]), () => plant(i));
     }
+    // The resting sky waits faintly on its side of the board, so players can
+    // see where its light will come from after a switch.
+    if (l.moon != 0) {
+      final other = (bits: s.bits, grown: s.grown, night: !s.night);
+      final rest = emitter(l, other, false);
+      c.saveLayer(
+        Rect.fromCircle(center: rest, radius: 40),
+        Paint()..color = const Color(0x6b000000),
+      );
+      circle(rest, 32, other.night ? violet : gold);
+      circle(rest, 28, ink);
+      at(rest, () => symbol(false, other.night));
+      c.restore();
+    }
     for (final wet in [true, false]) {
       final source = emitter(l, s, wet);
       final color = wet ? blue : ray;
