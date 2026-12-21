@@ -9,6 +9,15 @@ const gold = Color(0xffffcb61),
     violet = Color(0xffc8b3ff),
     ink = Color(0xff092430),
     cream = Color(0xfffff5db);
+// Keep pair colors separate from the gold/blue dial faces and the
+// sun and moon buds. The same pair index colors its vine and both tags.
+const _vineAccents = [
+  Color(0xff83e79d), // mint
+  Color(0xffff9366), // tangerine
+  Color(0xffe694ff), // orchid
+];
+Color _vineAccent(int index) => _vineAccents[index % _vineAccents.length];
+
 const pad = 91.0, topPad = 22.0;
 Offset cell(int p) => Offset((p % 10) * 100.0 - 50, (p ~/ 10) * 100.0 - 50);
 Offset direction(int a, int b) => (cell(b) - cell(a)) / 100;
@@ -256,11 +265,12 @@ class GardenPainter extends CustomPainter {
     }
     // Vines sit under the streams. One brightens while its dials turn.
     final changed = motion.before.bits ^ motion.after.bits;
-    for (final (a, b) in l.links) {
+    for (final (index, (a, b)) in l.links.indexed) {
       final busy = changed >> a & 1 == 1;
       vine(
         cell(l.controls[a]),
         cell(l.controls[b]),
+        _vineAccent(index),
         busy ? math.sin(math.pi * motion.turn(t)) : 0,
       );
     }
@@ -405,7 +415,7 @@ class GardenPainter extends CustomPainter {
 
   // A vine between two dials that turn together, gently curved so it does
   // not hide a stream running along the same row or column.
-  void vine(Offset a, Offset b, double lively) {
+  void vine(Offset a, Offset b, Color accent, double lively) {
     final d = b - a;
     final bend =
         (a + b) / 2 +
@@ -413,13 +423,9 @@ class GardenPainter extends CustomPainter {
     final path = Path()
       ..moveTo(a.dx, a.dy)
       ..quadraticBezierTo(bend.dx, bend.dy, b.dx, b.dy);
-    final green = Color.lerp(
-      const Color(0xff5fae63),
-      const Color(0xffd6ffa8),
-      lively,
-    )!;
+    final color = Color.lerp(accent, Colors.white, .3 * lively)!;
     c.drawPath(path, line(const Color(0xc0051923), 12 + 4 * lively));
-    c.drawPath(path, line(green, 6 + 2 * lively));
+    c.drawPath(path, line(color, 7 + 2 * lively));
     final metric = path.computeMetrics().first;
     final count = math.max(2, metric.length ~/ 70);
     for (var j = 1; j <= count; j++) {
@@ -436,7 +442,7 @@ class GardenPainter extends CustomPainter {
           ..quadraticBezierTo(14, -1, 0, 0);
         c.drawPath(leaf, fill(const Color(0xff051923)));
         c.translate(1, -1);
-        c.drawPath(leaf, fill(green));
+        c.drawPath(leaf, fill(color));
       });
     }
   }
@@ -768,11 +774,16 @@ mixin Playback<T extends StatefulWidget> on TickerProviderStateMixin<T> {
     final reached = (mirror ? motion.light : motion.water).paths.any(
       (e) => e.$2 == at,
     );
-    final other = l.partner(i);
-    final joined = other == null
-        ? ''
-        : ', joined by a vine to the ${other < l.mirrors ? "mirror" : "valve"} '
-              'at row ${l.controls[other] ~/ 10}, column ${l.controls[other] % 10}';
+    var joined = '';
+    for (final (index, (a, b)) in l.links.indexed) {
+      if (i != a && i != b) continue;
+      final other = i == a ? b : a;
+      joined =
+          ', vine ${index + 1}, paired with the '
+          '${other < l.mirrors ? "mirror" : "valve"} at '
+          'row ${l.controls[other] ~/ 10}, column ${l.controls[other] % 10}';
+      break;
+    }
     return '${mirror ? "Mirror" : "Valve"} at row ${at ~/ 10}, column ${at % 10}, '
         'slanting $slant to the right'
         '${reached ? ", ${mirror ? "lit" : "wet"}" : ""}'
@@ -812,6 +823,38 @@ mixin Playback<T extends StatefulWidget> on TickerProviderStateMixin<T> {
               ),
             ),
           ),
+          // Screen-upright number tags sit inside each linked tile, away
+          // from its center. They stay put as the dial (or sky) changes.
+          for (final (index, (a, b)) in l.links.indexed)
+            for (final i in [a, b])
+              Positioned(
+                left: (pad + cell(l.controls[i]).dx + 8) * unit,
+                top: (topPad + cell(l.controls[i]).dy - 49) * unit,
+                width: 41 * unit,
+                height: 41 * unit,
+                child: ExcludeSemantics(
+                  child: DecoratedBox(
+                    key: ValueKey('${key}Vine$i'),
+                    decoration: BoxDecoration(
+                      color: _vineAccent(index),
+                      shape: BoxShape.circle,
+                      border: Border.all(color: ink, width: 3.5 * unit),
+                    ),
+                    child: Center(
+                      child: Text(
+                        '${index + 1}',
+                        textScaler: TextScaler.noScaling,
+                        style: TextStyle(
+                          color: ink,
+                          fontSize: 29 * unit,
+                          height: 1,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
           for (final (i, p) in l.controls.indexed)
             Positioned(
               left: (pad + cell(p).dx - 50) * unit,

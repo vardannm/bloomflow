@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/material.dart';
 import 'package:bloom_flow/main.dart';
+import 'package:bloom_flow/menus.dart' show chapters;
 import 'package:bloom_flow/pond.dart';
 import 'package:bloom_flow/grove.dart';
 
@@ -64,7 +65,10 @@ void main() {
       }
       await tap(find.text('Choose a grove'));
       expect(find.text('Levels'), findsOneWidget);
-      expect(find.text('CHAPTER 9 / 9'), findsOneWidget);
+      expect(
+        find.text('CHAPTER ${chapters.length} / ${chapters.length}'),
+        findsOneWidget,
+      );
       await tap(find.byKey(ValueKey('level${groves.length - 1}')));
       expect(find.text('Reset'), findsOneWidget);
     },

@@ -1,5 +1,7 @@
 import 'dart:collection';
 
+part 'grove_expansion.dart';
+
 // Cells are row * 10 + column. Border emitters occupy row/column 0 or n+1.
 typedef Edge = (int, int);
 typedef Position = ({int bits, int grown, bool night});
@@ -174,6 +176,8 @@ class Grove {
     return null;
   }
 }
+
+const grovesPerChapter = 6;
 
 const groves = [
   Grove(
@@ -702,7 +706,7 @@ const groves = [
     40,
     10,
     links: [(4, 5)],
-    tip: 'A vine joins two valves. Turning one turns the other too.',
+    tip: 'Find the two valves marked 1. Turning either turns both.',
   ),
   Grove(
     'Twin tendrils',
@@ -718,7 +722,7 @@ const groves = [
     25,
     11,
     links: [(1, 2), (0, 3)],
-    tip: 'Two vines now. Each tap moves both ends, so plan the pair together.',
+    tip: 'Match the numbers: tap a 1 to turn both 1s, or a 2 to turn both 2s.',
   ),
   Grove(
     'Bramble gate',
@@ -957,4 +961,5 @@ const groves = [
     19,
     links: [(4, 8), (2, 7), (3, 6)],
   ),
+  ..._expansion,
 ];

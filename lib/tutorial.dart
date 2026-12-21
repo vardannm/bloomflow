@@ -56,8 +56,8 @@ const lessons = <Lesson>[
   (
     title: 'Vines',
     text:
-        'A vine joins two dials, so they always turn together. '
-        'Tap either end.',
+        'Find the two dials with the same color and number. '
+        'Tap either one to turn both.',
     grove: Grove(
       'Lesson vine',
       3,

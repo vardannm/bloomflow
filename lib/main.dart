@@ -230,7 +230,7 @@ class _GardenState extends State<Garden>
   }
 
   void menu() {
-    openLevels(context, p, start, index ~/ 6);
+    openLevels(context, p, start, index ~/ grovesPerChapter);
   }
 
   Future<void> tutorial({String finish = 'Got it'}) async {
@@ -343,7 +343,7 @@ class _GardenState extends State<Garden>
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        'CHAPTER ${index ~/ 6 + 1}',
+                        'CHAPTER ${index ~/ grovesPerChapter + 1}',
                         style: caption.copyWith(
                           color: gold,
                           letterSpacing: 1.7,

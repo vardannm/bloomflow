@@ -4,6 +4,7 @@ import 'package:bloom_flow/grove.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:bloom_flow/main.dart';
+import 'package:bloom_flow/menus.dart' show chapters;
 import 'package:bloom_flow/pond.dart';
 import 'package:bloom_flow/progress.dart';
 
@@ -110,6 +111,43 @@ void main() {
     expect(again.best, p.best);
     expect(again.active, p.active);
   });
+  test('Existing Chapter 9 saves resume and unlock the expansion', () async {
+    const oldFinal = 53, newFirst = 54;
+    SharedPreferences.setMockInitialValues({
+      Progress.key: jsonEncode({
+        'version': 2,
+        'coins': 135,
+        'guides': 3,
+        'active': 'Starlit crown',
+        'actions': [4, 6],
+        'assisted': true,
+        'best': {'Bramble crown': 18},
+        'hinted': ['Bramble crown'],
+      }),
+    });
+    final storage = await SharedPreferences.getInstance();
+    final p = Progress.read(storage);
+    expect(p.coins, 135);
+    expect(p.guides, 3);
+    expect(p.active, oldFinal);
+    expect(p.next, oldFinal);
+    expect(p.actions, [4, 6]);
+    expect(p.assisted, isTrue);
+    expect(p.stars(oldFinal - 1), 2);
+    expect(p.unlocked(oldFinal), isTrue);
+    expect(p.unlocked(newFirst), isFalse);
+    p.finish(oldFinal, groves[oldFinal].par);
+    expect(p.unlocked(newFirst), isTrue);
+    expect(p.unlocked(newFirst + 1), isFalse);
+    p.active = newFirst;
+    p.actions.add(0);
+    expect(await p.save(), isTrue);
+    final again = Progress.read(storage);
+    expect(again.active, newFirst);
+    expect(again.actions, [0]);
+    expect(again.unlocked(newFirst), isTrue);
+    expect(again.stars(oldFinal), 2);
+  });
   test('An unreadable save starts fresh and is kept aside', () async {
     SharedPreferences.setMockInitialValues({Progress.key: '{"coins": oops'});
     final storage = await SharedPreferences.getInstance();
@@ -176,21 +214,28 @@ void main() {
       800,
     );
     await t.pump(const Duration(milliseconds: 400));
-    expect(find.text('CHAPTER 2 / 9'), findsOneWidget);
+    expect(find.text('CHAPTER 2 / ${chapters.length}'), findsOneWidget);
     await t.fling(
       find.byKey(const ValueKey('level9')),
       const Offset(200, 0),
       800,
     );
     await t.pump(const Duration(milliseconds: 400));
-    expect(find.text('CHAPTER 1 / 9'), findsOneWidget);
+    expect(find.text('CHAPTER 1 / ${chapters.length}'), findsOneWidget);
     await tap(find.byTooltip('Next chapter'));
     expect(find.text('Finish level 6 to unlock level 7'), findsOneWidget);
     await t.tap(find.byKey(const ValueKey('level6')));
     await t.pump();
     // A locked tile does nothing, so the picker stays open.
     expect(find.byKey(const ValueKey('level6')), findsOneWidget);
-    await tap(find.byTooltip('Previous chapter'));
+    await tap(find.byTooltip('Jump to chapter'));
+    await tap(find.text('Chapter ${chapters.length} · ${chapters.last}'));
+    expect(
+      find.text('CHAPTER ${chapters.length} / ${chapters.length}'),
+      findsOneWidget,
+    );
+    await tap(find.byTooltip('Jump to chapter'));
+    await tap(find.text('Chapter 1 · ${chapters.first}'));
     expect(find.text('Moon lilies'), findsNothing);
     await tap(find.byKey(const ValueKey('level1')));
     await tap(find.text('Guide 1'));

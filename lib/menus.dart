@@ -32,6 +32,14 @@ const chapters = [
   'Tangled vines',
   'Misty hollow',
   'Crown of stars',
+  'Hidden waterways',
+  'Twilight canopy',
+  'Wisteria crossings',
+  'Rainstone maze',
+  'Orchard of echoes',
+  'Lantern labyrinth',
+  'Interwoven terraces',
+  'Final conservatory',
 ];
 
 class Coins extends StatelessWidget {
@@ -40,7 +48,7 @@ class Coins extends StatelessWidget {
   const Coins(this.value, {super.key, this.plus = false});
   @override
   Widget build(BuildContext context) => Semantics(
-    label: '$value coins',
+    label: playtest && !plus ? 'Unlimited coins' : '$value coins',
     excludeSemantics: true,
     child: Row(
       mainAxisSize: MainAxisSize.min,
@@ -57,7 +65,7 @@ class Coins extends StatelessWidget {
         ),
         const SizedBox(width: 5),
         Text(
-          '${plus ? "+" : ""}$value',
+          playtest && !plus ? '∞' : '${plus ? "+" : ""}$value',
           style: const TextStyle(
             color: cream,
             fontWeight: FontWeight.w700,
@@ -264,8 +272,12 @@ class _MainMenuState extends State<MainMenu> with TickerProviderStateMixin {
   Widget build(BuildContext context) {
     final theme = palettes[p.theme];
     final next = p.next;
-    void levels() =>
-        openLevels(context, p, widget.start, next < 0 ? 0 : next ~/ 6);
+    void levels() => openLevels(
+      context,
+      p,
+      widget.start,
+      next < 0 ? 0 : next ~/ grovesPerChapter,
+    );
     BoxDecoration sky(Color top) => BoxDecoration(
       gradient: LinearGradient(
         begin: Alignment.topCenter,
@@ -445,7 +457,7 @@ class _MainMenuState extends State<MainMenu> with TickerProviderStateMixin {
                                           ? 'All groves restored'
                                           : p.active != null
                                           ? 'Level ${next + 1}'
-                                          : chapters[next ~/ 6],
+                                          : chapters[next ~/ grovesPerChapter],
                                       style: serif.copyWith(fontSize: 21),
                                     ),
                                   ),
@@ -636,16 +648,19 @@ void openLevels(
   BuildContext context,
   Progress p,
   ValueChanged<int> start,
-  int chapter,
+  int initialChapter,
 ) {
+  var chapter = initialChapter.clamp(0, chapters.length - 1);
   sheet(context, 'Levels', p, (ctx, refresh) {
     void go(int c) {
-      if (c < 0 || c >= chapters.length) return;
+      if (c == chapter || c < 0 || c >= chapters.length) return;
       HapticFeedback.selectionClick();
       refresh(() => chapter = c);
     }
 
-    final levels = [for (var i = chapter * 6; i < (chapter + 1) * 6; i++) i];
+    final first = chapter * grovesPerChapter;
+    final last = math.min(first + grovesPerChapter, groves.length);
+    final levels = [for (var i = first; i < last; i++) i];
     final earned = levels.fold(0, (n, i) => n + p.stars(i));
     final locked = levels.where((i) => !p.unlocked(i)).firstOrNull;
     return GestureDetector(
@@ -673,10 +688,34 @@ void openLevels(
                           'CHAPTER ${chapter + 1} / ${chapters.length}',
                           style: caption,
                         ),
-                        Text(
-                          chapters[chapter],
-                          style: serif.copyWith(fontSize: 23),
-                          textAlign: TextAlign.center,
+                        PopupMenuButton<int>(
+                          tooltip: 'Jump to chapter',
+                          initialValue: chapter,
+                          onSelected: go,
+                          itemBuilder: (_) => [
+                            for (final (i, name) in chapters.indexed)
+                              PopupMenuItem(
+                                value: i,
+                                child: Text('Chapter ${i + 1} · $name'),
+                              ),
+                          ],
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  chapters[chapter],
+                                  style: serif.copyWith(fontSize: 23),
+                                  textAlign: TextAlign.center,
+                                ),
+                              ),
+                              const Icon(
+                                Icons.expand_more,
+                                color: mint,
+                                size: 17,
+                              ),
+                            ],
+                          ),
                         ),
                         const SizedBox(height: 2),
                         Row(
@@ -790,16 +829,23 @@ Widget levelTile(Progress p, int i, VoidCallback start) {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Text(
-                '${i + 1}',
-                style: serif.copyWith(
-                  fontSize: 34,
-                  height: 1.1,
-                  color: current
-                      ? ink
-                      : open
-                      ? cream
-                      : mint.withAlpha(90),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    '${i + 1}',
+                    maxLines: 1,
+                    style: serif.copyWith(
+                      fontSize: 34,
+                      height: 1.1,
+                      color: current
+                          ? ink
+                          : open
+                          ? cream
+                          : mint.withAlpha(90),
+                    ),
+                  ),
                 ),
               ),
               const SizedBox(height: 6),
@@ -925,7 +971,9 @@ Widget shop(Progress p, Change change) => Column(
   crossAxisAlignment: CrossAxisAlignment.start,
   children: [
     const Text(
-      'Earn coins from stars, daily prizes and achievements. Buying a theme equips it immediately.',
+      playtest
+          ? 'Playtest mode. Themes and guides are free.'
+          : 'Earn coins from stars, daily prizes and achievements. Buying a theme equips it immediately.',
       style: TextStyle(color: mint),
     ),
     const SizedBox(height: 16),
@@ -944,7 +992,11 @@ Widget shop(Progress p, Change change) => Column(
           ),
         ),
         t.name,
-        p.owned.contains(i) ? 'Owned' : '${themePrices[i]} coins',
+        p.owned.contains(i)
+            ? 'Owned'
+            : playtest
+            ? 'Free'
+            : '${themePrices[i]} coins',
         p.theme == i
             ? const Icon(
                 Icons.check_circle,
@@ -952,7 +1004,7 @@ Widget shop(Progress p, Change change) => Column(
                 semanticLabel: 'Equipped',
               )
             : FilledButton(
-                onPressed: p.owned.contains(i) || p.coins >= themePrices[i]
+                onPressed: p.owned.contains(i) || p.canAfford(themePrices[i])
                     ? () => change(() => p.useTheme(i))
                     : null,
                 child: Text(p.owned.contains(i) ? 'Equip' : 'Buy'),
@@ -964,9 +1016,9 @@ Widget shop(Progress p, Change change) => Column(
     rowTile(
       const Icon(Icons.route_rounded, color: gold),
       'Grove guide',
-      '${p.guides} available · $guidePrice coins',
+      '${p.guides} available · ${playtest ? 'Free' : '$guidePrice coins'}',
       FilledButton(
-        onPressed: p.coins >= guidePrice ? () => change(p.buyGuide) : null,
+        onPressed: p.canAfford(guidePrice) ? () => change(p.buyGuide) : null,
         child: const Text('Buy'),
       ),
     ),
