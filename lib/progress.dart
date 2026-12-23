@@ -21,45 +21,12 @@ typedef Milestone = ({
   int prize,
 });
 
-// Level order before version 2 saves. Older saves stored levels by position
-// in this list; newer saves store them by name, so levels can be reordered.
-const legacyOrder = [
-  'First light',
-  'Moon lilies',
-  'Forked river',
-  'Silver cascade',
-  'The twin canopies',
-  'Parallel springs',
-  'High meadow',
-  'Rain garden',
-  'Lilac bend',
-  'Dappled steps',
-  'Honey brook',
-  'Pale iris',
-  'Orchid pool',
-  'Low tide',
-  'Dragonfly reeds',
-  'The lookout',
-  'Water stairs',
-  'Wild mint',
-  'Starfall',
-  'Two lanterns',
-  'Crescent path',
-  'Midnight rain',
-  'Firefly hollow',
-  'Velvet sky',
-  'Glass orchard',
-  'Rosy fingers',
-  'Light maze',
-  'Dawn chorus',
-  'The four mirrors',
-  'Eternal spring',
-];
-
 class Progress {
   final SharedPreferences? _storage;
   Progress([this._storage]);
-  static const key = 'garden.v1', version = 2;
+  static const key = 'garden.v1', version = 3;
+  // The old campaign used different boards, even for some shared names.
+  String? _previousCampaign;
   int coins = 0, theme = 0, guides = 0, day = 0, claims = 0;
   int? lastDay, active;
   // assisted: a hint or guide was used in the current attempt.
@@ -76,7 +43,10 @@ class Progress {
     final raw = storage.getString(key);
     if (raw == null) return Progress(storage);
     try {
-      return Progress(storage).._load(jsonDecode(raw) as Map<String, dynamic>);
+      final data = jsonDecode(raw) as Map<String, dynamic>;
+      final progress = Progress(storage).._load(data);
+      if (data['version'] != version) progress._previousCampaign = raw;
+      return progress;
     } catch (_) {
       // Keep the unreadable save aside and start fresh instead of crashing.
       storage.setString('$key.unreadable', raw);
@@ -88,14 +58,6 @@ class Progress {
     T value<T>(String k, T fallback) => data[k] is T ? data[k] as T : fallback;
     List<int> ints(String k) =>
         value<List>(k, const []).whereType<int>().toList();
-    final legacy = value<int>('version', 1) < version;
-    final names = {for (final (i, g) in groves.indexed) g.name: i};
-    int? level(Object? id) => legacy
-        ? (id is int && id >= 0 && id < legacyOrder.length
-              ? names[legacyOrder[id]]
-              : null)
-        : names[id];
-
     coins = value('coins', 0).clamp(0, 1 << 30);
     guides = value('guides', 0).clamp(0, 1 << 30);
     claims = value('claims', 0).clamp(0, 1 << 30);
@@ -107,22 +69,29 @@ class Progress {
     if (day == 0) lastDay = null;
     sound = value('effects', true);
     music = value('music', true);
-    taught = value('taught', false);
+
     collected.addAll(
       ints('collected').where((i) => i >= 0 && i < badges.length),
     );
 
+    if (data['version'] != version) {
+      // Refund a guide attached to a board which can no longer be resumed.
+      if (value('guided', false)) guides++;
+      return;
+    }
+    taught = value('taught', false);
+    final names = {for (final (i, g) in groves.indexed) g.name: i};
     final scores = value<Map>('best', const {});
     scores.forEach((id, moves) {
-      final i = level(legacy ? int.tryParse('$id') : id);
+      final i = names[id];
       if (i != null && moves is int && moves >= groves[i].par) best[i] = moves;
     });
     for (final id in value<List>('hinted', const [])) {
-      final i = level(id);
+      final i = names[id];
       if (i != null && best.containsKey(i)) hinted.add(i);
     }
 
-    active = level(data['active']);
+    active = names[data['active']];
     final current = active == null ? null : groves[active!];
     final moves = ints('actions');
     if (current != null &&
@@ -137,6 +106,14 @@ class Progress {
 
   Future<bool> save() async {
     if (_storage == null) return true;
+    if (_previousCampaign != null) {
+      if (!await _storage.setString(
+        '$key.previousCampaign',
+        _previousCampaign!,
+      ))
+        return false;
+      _previousCampaign = null;
+    }
     return _storage.setString(
       key,
       jsonEncode({

@@ -64,7 +64,7 @@ void main() {
       }
       await tap(find.text('Choose a grove'));
       expect(find.text('Levels'), findsOneWidget);
-      expect(find.text('CHAPTER 9 / 9'), findsOneWidget);
+      expect(find.text('CHAPTER 12 / 12'), findsOneWidget);
       await tap(find.byKey(ValueKey('level${groves.length - 1}')));
       expect(find.text('Reset'), findsOneWidget);
     },

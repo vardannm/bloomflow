@@ -74,42 +74,43 @@ void main() {
     expect(p.finish(0, par), 0);
     expect(p.stars(0), 3);
   });
-  test('Saves from the old level order keep their progress', () async {
-    SharedPreferences.setMockInitialValues({
-      Progress.key: jsonEncode({
-        'coins': 50,
-        'guides': 1,
-        'theme': 0,
-        'day': 2,
-        'claims': 2,
-        'lastDay': 9,
-        'active': 4,
-        'guided': true,
-        'actions': [0, 3],
-        'owned': [0],
-        'collected': [0],
-        // Old positions: Forked river, Silver cascade, Parallel springs.
-        'best': {'2': 8, '3': 9, '5': 7},
-      }),
-    });
-    final storage = await SharedPreferences.getInstance();
-    final p = Progress.read(storage);
-    int at(String name) => groves.indexWhere((g) => g.name == name);
-    expect(p.best, {
-      at('Forked river'): 8,
-      at('Silver cascade'): 9,
-      at('Parallel springs'): 7,
-    });
-    expect(p.active, at('The twin canopies'));
-    expect(p.actions, [0, 3]);
-    expect(p.guided && p.assisted, isTrue);
-    expect(p.unlocked(at('Forked river')), isTrue);
-    expect(p.next, at('The twin canopies'));
-    await p.save();
-    final again = Progress.read(storage);
-    expect(again.best, p.best);
-    expect(again.active, p.active);
-  });
+  test(
+    'Old campaign is archived, keeps rewards and refunds an active guide',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        Progress.key: jsonEncode({
+          'coins': 50,
+          'guides': 1,
+          'theme': 0,
+          'day': 2,
+          'claims': 2,
+          'lastDay': 9,
+          'active': 4,
+          'guided': true,
+          'actions': [0, 3],
+          'owned': [0],
+          'collected': [0],
+          // Old positions: Forked river, Silver cascade, Parallel springs.
+          'best': {'2': 8, '3': 9, '5': 7},
+        }),
+      });
+      final storage = await SharedPreferences.getInstance();
+      final p = Progress.read(storage);
+      expect(p.best, isEmpty);
+      expect(p.active, isNull);
+      expect(p.actions, isEmpty);
+      expect(p.next, 0);
+      expect(p.guides, 2);
+      expect(p.coins, 50);
+      expect(p.collected, {0});
+      final raw = storage.getString(Progress.key);
+      await p.save();
+      expect(storage.getString('${Progress.key}.previousCampaign'), raw);
+      final again = Progress.read(storage);
+      expect(again.best, p.best);
+      expect(again.active, p.active);
+    },
+  );
   test('An unreadable save starts fresh and is kept aside', () async {
     SharedPreferences.setMockInitialValues({Progress.key: '{"coins": oops'});
     final storage = await SharedPreferences.getInstance();
@@ -133,7 +134,7 @@ void main() {
     expect(odd.day, dailyPrizes.length);
     expect(odd.active, isNull);
     expect(odd.actions, isEmpty);
-    expect(odd.best, {0: 4});
+    expect(odd.best, isEmpty);
   });
   testWidgets('Small phone menu, claim prizes, shop, guided play and resume', (
     t,
@@ -142,7 +143,7 @@ void main() {
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.resetPhysicalSize);
     addTearDown(t.view.resetDevicePixelRatio);
-    final p = Progress()..finish(0, 4);
+    final p = Progress()..finish(0, groves.first.par);
     await t.pumpWidget(BloomFlow(progress: p));
     await t.pump(Opening.duration);
     Future<void> tap(Finder finder) async {
@@ -176,14 +177,14 @@ void main() {
       800,
     );
     await t.pump(const Duration(milliseconds: 400));
-    expect(find.text('CHAPTER 2 / 9'), findsOneWidget);
+    expect(find.text('CHAPTER 2 / 12'), findsOneWidget);
     await t.fling(
       find.byKey(const ValueKey('level9')),
       const Offset(200, 0),
       800,
     );
     await t.pump(const Duration(milliseconds: 400));
-    expect(find.text('CHAPTER 1 / 9'), findsOneWidget);
+    expect(find.text('CHAPTER 1 / 12'), findsOneWidget);
     await tap(find.byTooltip('Next chapter'));
     expect(find.text('Finish level 6 to unlock level 7'), findsOneWidget);
     await t.tap(find.byKey(const ValueKey('level6')));

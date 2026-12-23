@@ -1,6 +1,17 @@
 # Bloom Flow: Garden Puzzle
 
-Turn gold mirrors and blue valves to bring water and light to each bud. Pink flowers need sunlight and lilac flowers need moonlight. A flower that opens lets water pass and splits light three ways. Use Hint for the next turn or Reset to start the grove again. The music and effects can be switched independently in audio settings.
+Turn gold mirrors to guide sunlight to pink buds. Open flowers split light three ways and stay open. Moves are unlimited. Tap a hazard for its rule. If the garden withers, the affected tile glows red and **Try again** restarts the level for free.
+
+| First level | What changes |
+| --- | --- |
+| 7 | Protect white frost flowers from sunlight, including split rays. |
+| 19 | A vine connects two dials so they turn together. |
+| 31 | Buds now need light and water together. Blue valves steer water. Open flowers let it through. |
+| 37 | A red poison flower ends the attempt if light and water reach it together. |
+| 43 | Wake a butterfly with sunlight on an earlier move before water passes. Gold wings mean it is awake. |
+| 56 | Switch to night for lilac buds. Moonlight puts butterflies back to sleep and can activate poison flowers with water. |
+
+Use **Hint** for one safe move, **Reset** to restart or **How to play** to practice the rules introduced so far.
 
 ## Windows quick start
 
@@ -22,8 +33,8 @@ This workspace has Flutter 3.47.4 in `.tools/flutter`. On a fresh checkout, inst
 .\scripts\flutter.ps1 build web --no-pub
 ```
 
-The 54 levels and flow rules live in `lib/grove.dart`. From chapter 7, vines join pairs of dials that always turn together. To make more levels, `dart tool/generate.dart [seed] [seconds] [min par] [max par] [vines]` searches for solvable groves with no dead ends and prints them as code. Edit board drawing in `lib/board.dart`, menus in `lib/menus.dart`, garden artwork in `lib/pond.dart`, and play controls in `lib/main.dart`. Check each level's shortest solution after changing the layout. The phone test plays through every grove.
+The 72 boards in `lib/levels.dart` are grouped into 12 chapters. Flow, hazards and the hint solver live in `lib/grove.dart`. The level checker verifies the shortest safe route, confirms every hazard can trigger, and searches for unfinished positions with no safe solution. The phone test plays through every grove. Edit board drawing in `lib/board.dart`, menus in `lib/menus.dart`, garden artwork in `lib/pond.dart` and play controls in `lib/main.dart`.
 
-The first six groves are open from the start. Finish level six to unlock level seven, then complete each new grove to open the next. The app stores one active puzzle, best scores, daily prizes and purchases locally. Rewards follow the device's calendar. Coins buy themes and single-grove guides. Hints are free, but a hint or guide limits that attempt to two stars. Saves store levels by name, so the order in `lib/grove.dart` can change without breaking progress.
+The first six groves are open from the start. Finish level six to unlock level seven, then complete each new grove to open the next. The app stores one active puzzle, best scores, daily prizes and purchases locally. Rewards follow the device's calendar. Coins buy themes and single-grove guides. Hints are free, but a hint or guide limits that attempt to two stars. The redesigned campaign starts at level 1 with fresh scores. On first save, the previous campaign is archived under `garden.v1.previousCampaign`. Coins, purchases, settings, daily prizes and claimed achievements carry over. A guide active on an old board is refunded.
 
 Android uses `games.vht.bloom_flow` and iOS uses `games.vht.bloomFlow`. Set up independent signing credentials before distribution.

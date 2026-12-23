@@ -27,7 +27,7 @@ void main() {
         final m = Motion(l, s, next, lead: lead);
         expect(m.end, allOf(greaterThanOrEqualTo(lead), lessThan(60)));
         longest = math.max(longest, m.end);
-        for (final wet in [false, true]) {
+        for (final wet in [false, if (l.needsWater) true]) {
           for (final e in (wet ? m.water : m.light).paths) {
             final start = m.start(wet, e);
             expect(start == double.negativeInfinity || start >= lead, isTrue);
@@ -62,7 +62,7 @@ void main() {
           expect(m.blooms.containsKey(k), fresh);
           if (!fresh) continue;
           expect(m.blooms[k]!.isFinite, isTrue);
-          for (final wet in [false, true]) {
+          for (final wet in [false, if (l.needsWater) true]) {
             expect(m.reach(wet, p), lessThanOrEqualTo(m.blooms[k]!));
           }
         }
@@ -79,7 +79,7 @@ void main() {
         for (final i in l.solve(l.start)!) l.play(l.start, i),
         l.solve(l.start)!.fold<Position>(l.start, l.play),
       ]) {
-        for (final wet in [false, true]) {
+        for (final wet in [false, if (l.needsWater) true]) {
           final traced = l.trace(s, wet).paths.toSet();
           final source = l.source(s, wet);
           final first = (
@@ -146,12 +146,18 @@ void main() {
   });
   test('Source discs clear the frame', () {
     for (final l in groves) {
-      for (final night in [false, true]) {
-        final s = (bits: l.initial, grown: 0, night: night);
+      for (final night in [false, if (l.moon != 0) true]) {
+        final s = (
+          bits: l.initial,
+          grown: 0,
+          night: night,
+          awake: false,
+          failed: 0,
+        );
         final a = emitter(l, s, false), b = emitter(l, s, true);
         for (final distance in [
           night ? a.dx - l.n * 100 : -a.dx,
-          b.dy - l.n * 100,
+          if (l.needsWater) b.dy - l.n * 100,
         ]) {
           expect(distance - 32, greaterThan(10));
           expect(distance + 32, lessThan(pad));

@@ -1,5 +1,5 @@
 // Enumerate new starts for a grove without changing its permanent geometry.
-// Usage: dart tool/variants.dart <grove 1..6> <target moves> [how many]
+// Usage: dart tool/variants.dart <grove number> <target moves> [how many]
 import 'dart:io';
 import '../lib/grove.dart';
 
@@ -16,11 +16,8 @@ void main(List<String> args) {
   var count = 0;
   for (int bits = 0; bits < 1 << l.controls.length && count < limit; bits++) {
     if (bits == l.initial) continue;
-    final s = (bits: bits, grown: 0, night: false);
-    final water = l.trace(s, true).targets;
-    final light = l.trace(s, false).targets;
-    if (water.any((p) => light.contains(p) && !l.moonBud(l.flowers.indexOf(p))))
-      continue;
+    final s = (bits: bits, grown: 0, night: false, awake: false, failed: 0);
+    if (l.resolve(s) != s) continue;
     final path = l.solve(s);
     if (path == null || path.length != target) continue;
     if (!l.won(path.fold<Position>(s, l.play)))

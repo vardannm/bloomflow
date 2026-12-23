@@ -24,13 +24,16 @@ const caption = TextStyle(
 );
 const chapters = [
   'First light',
-  'Meadow walks',
-  'Orchid marsh',
-  'Star gardens',
-  'The glasshouse',
-  'Moonlit terraces',
+  'Frost petals',
+  'Alpine garden',
   'Tangled vines',
-  'Misty hollow',
+  'The glasshouse',
+  'First spring',
+  'Scarlet thorns',
+  'Sleeping wings',
+  'Briar crossings',
+  'Moonrise',
+  'Midnight garden',
   'Crown of stars',
 ];
 

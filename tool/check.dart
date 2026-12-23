@@ -10,8 +10,12 @@ Map<Position, List<Position>> reachable(Grove l) {
   while (queue.isNotEmpty) {
     final s = queue.removeFirst();
     if (moves.containsKey(s)) continue;
-    moves[s] = [for (var i = 0; i < l.totalActions; i++) l.play(s, i)];
-    queue.addAll(moves[s]!.where((n) => !moves.containsKey(n)));
+    moves[s] = l.won(s)
+        ? []
+        : [for (var i = 0; i < l.totalActions; i++) l.play(s, i)];
+    queue.addAll(
+      moves[s]!.where((n) => n.failed == 0 && !moves.containsKey(n)),
+    );
   }
   return moves;
 }
@@ -36,12 +40,23 @@ Iterable<Position> deadEnds(Grove l, Map<Position, List<Position>> moves) {
 void main() {
   print('Level  Par  States  Vines  Grove');
   for (final (i, l) in groves.indexed) {
+    if (l.resolve(l.start) != l.start)
+      throw StateError('Unsafe start: ${l.name}');
     final sol = l.solve(l.start);
     if (sol == null ||
         sol.length != l.par ||
         !l.won(sol.fold<Position>(l.start, l.play)))
       throw StateError('Check ${l.name}');
     final states = reachable(l);
+    final triggered = {
+      for (final row in states.values)
+        for (final s in row)
+          if (s.failed != 0) s.failed,
+    };
+    for (final (p, _) in l.hazards) {
+      if (!triggered.contains(p))
+        throw StateError('Unreachable hazard at $p in ${l.name}');
+    }
     // Blooms cannot be undone, so make sure no position is a dead end.
     if (deadEnds(l, states).isNotEmpty) {
       throw StateError('${l.name} can get stuck');

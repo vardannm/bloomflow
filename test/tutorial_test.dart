@@ -18,6 +18,10 @@ void main() {
       final queue = [l.start];
       while (queue.isNotEmpty) {
         final s = queue.removeLast();
+        if (s.failed != 0) {
+          expect(l.solve(s), isNull);
+          continue;
+        }
         expect(l.solve(s), isNotNull, reason: lesson.title);
         for (var i = 0; i < l.totalActions; i++) {
           final next = l.play(s, i);
@@ -50,9 +54,10 @@ void main() {
     await t.pumpWidget(BloomFlow(progress: p));
     await t.pump(Opening.duration);
     await tap(t, find.byKey(const ValueKey('play')));
-    for (final (page, lesson) in lessons.indexed) {
+    final intro = lessonsFor(1);
+    for (final (page, lesson) in intro.indexed) {
       expect(find.text(lesson.title), findsOneWidget);
-      expect(find.text('${page + 1} / ${lessons.length}'), findsOneWidget);
+      expect(find.text('${page + 1} / ${intro.length}'), findsOneWidget);
       final l = lesson.grove;
       if (l != null) {
         // Only the first page shows its move before the player waits.
@@ -82,17 +87,21 @@ void main() {
 
   testWidgets('A stuck player sees the next move and can try again', (t) async {
     await phone(t);
-    await t.pumpWidget(MaterialApp(home: Tutorial(palette: palettes.first)));
+    await t.pumpWidget(
+      MaterialApp(home: Tutorial(level: 7, palette: palettes.first)),
+    );
     await tap(t, find.byKey(const ValueKey('tutorialNext')));
     await tap(t, find.byKey(const ValueKey('tutorialNext')));
-    expect(find.text('Open flowers'), findsOneWidget);
+    expect(find.text('Frost flowers'), findsOneWidget);
     expect(find.textContaining('Tap the glowing'), findsNothing);
-    // The wrong valve: water stops short of the bud.
+    // The lower mirror sends light to a frost flower.
     await tap(t, find.byKey(const ValueKey('practice1')));
     await t.pump(const Duration(seconds: 3));
-    expect(find.text('Tap the glowing valve.'), findsOneWidget);
+    expect(find.text('Garden withered. Try again.'), findsOneWidget);
     await tap(t, find.byTooltip('Try again'));
     expect(find.byTooltip('Try again'), findsNothing);
+    await t.pump(const Duration(seconds: 3));
+    expect(find.text('Tap the glowing mirror.'), findsOneWidget);
   });
 
   testWidgets('Returning players go straight to their grove', (t) async {

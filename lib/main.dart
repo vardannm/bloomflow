@@ -211,7 +211,7 @@ class _GardenState extends State<Garden>
   });
 
   void turn(int i) {
-    if (l.won(state)) return;
+    if (state.failed != 0 || l.won(state)) return;
     update(() {
       final previous = state;
       p.actions.add(i);
@@ -220,12 +220,16 @@ class _GardenState extends State<Garden>
       flush();
       state = l.play(state, i);
       final won = l.won(state);
-      if (won) {
+      if (state.failed != 0) {
+        // Continue after a loss starts this grove fresh, retaining a paid guide.
+        p.actions.clear();
+        p.assisted = p.guided;
+      } else if (won) {
         stars = Progress.rate(l.par, moves, assisted: p.assisted);
         reward = p.finish(index, moves);
       }
       show(previous, i);
-      if (!won && p.guided) showHint();
+      if (!won && state.failed == 0 && p.guided) showHint();
     });
   }
 
@@ -239,6 +243,7 @@ class _GardenState extends State<Garden>
       palette: palette,
       audio: widget.audio,
       finish: finish,
+      level: playing ? index + 1 : (p.next < 0 ? groves.length : p.next + 1),
     );
     if (mounted) update(() => p.taught = true);
   }
@@ -260,17 +265,27 @@ class _GardenState extends State<Garden>
           : 'Turn the highlighted ${hint! < l.mirrors ? "mirror" : "valve"} once.';
       return '$step Help limits this grove to two stars.';
     }
-    if (index == 0)
-      return state.grown == 0
-          ? 'Turn gold mirrors and blue valves to give each bud light and water together.'
-          : 'The flower splits light and lets water through. Guide both to the last bud.';
-    return l.tip ??
-        const [
-          'Trace the water first. Open flowers let it through.',
-          'Each open flower sends light in three directions.',
-          'Follow the check marks. Each bud needs light and water together.',
-          'Lilac buds open at night. Pink buds open by day.',
-        ][index % 4];
+    if (l.tip != null && (moves == 0 || l.butterfly == 0)) return l.tip!;
+    if (l.butterfly != 0) {
+      if (!state.awake)
+        return 'The butterfly is asleep. Wake it with sunlight before water reaches it.';
+      if (l.moon != 0)
+        return 'The butterfly is awake. Moonlight will put it back to sleep.';
+      if (l.poison == 0 && l.frost.isEmpty)
+        return 'The butterfly is awake. Water can pass safely now.';
+    }
+    if (l.poison != 0)
+      return 'Protect the red flower. Keep light and water apart on its tile.';
+    if (l.frost.isNotEmpty)
+      return 'Keep sunlight off the white frost flowers, including rays from open blooms.';
+    if (!l.needsWater) {
+      if (l.links.isNotEmpty)
+        return 'Vines turn both mirrors together. Trace the light from each end.';
+      return 'Open flowers split sunlight three ways and stay open when the light moves.';
+    }
+    return l.moon == 0
+        ? 'Bring sunlight and water to each bud together.'
+        : 'Pink buds need sun, lilac buds need moonlight. Both need water.';
   }
 
   Widget grove(double size) =>
@@ -284,7 +299,10 @@ class _GardenState extends State<Garden>
         foregroundColor: cream,
         backgroundColor: const Color(0xcc123a43),
         side: const BorderSide(color: Color(0x606dc3b4)),
-        textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+        textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
+          fontSize: 16,
+          fontWeight: FontWeight.w600,
+        ),
       ),
       icon: Icon(icon, size: 21),
       label: FittedBox(fit: BoxFit.scaleDown, child: Text(title)),
@@ -417,6 +435,58 @@ class _GardenState extends State<Garden>
   );
 
   Widget footer() {
+    final hazard = l.failure(state);
+    if (hazard != null) {
+      final reason =
+          hazard == Hazard.butterfly &&
+              state.night &&
+              motion.light.targets.contains(l.butterfly)
+          ? 'Moonlight put the butterfly to sleep in the water. Redirect the stream first.'
+          : hazard.reason;
+      return Semantics(
+        liveRegion: true,
+        child: TweenAnimationBuilder<double>(
+          duration: const Duration(milliseconds: 420),
+          tween: Tween(begin: 0, end: 1),
+          builder: (_, value, child) => Opacity(opacity: value, child: child),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'Garden withered',
+                style: serif.copyWith(
+                  color: const Color(0xffffab9e),
+                  fontSize: 26,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                reason,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: cream, fontSize: 16, height: 1.3),
+              ),
+              const SizedBox(height: 14),
+              SizedBox(
+                width: double.infinity,
+                height: 52,
+                child: FilledButton.icon(
+                  onPressed: () => start(index, reset: true),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: gold,
+                    foregroundColor: ink,
+                  ),
+                  icon: const Icon(Icons.refresh_rounded),
+                  label: const Text(
+                    'Try again',
+                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     if (l.won(state))
       return Results(
         animation: celebration,
@@ -455,7 +525,7 @@ class _GardenState extends State<Garden>
                     ? gold
                     : const Color(0xffd4c9ff),
                 foregroundColor: ink,
-                textStyle: const TextStyle(
+                textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
                   fontSize: 17,
                   fontWeight: FontWeight.w700,
                 ),

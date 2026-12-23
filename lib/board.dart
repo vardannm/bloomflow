@@ -106,7 +106,7 @@ class Motion {
       for (final k in fresh) {
         final at = math.max(
           reach(false, l.flowers[k]),
-          reach(true, l.flowers[k]),
+          l.needsWater ? reach(true, l.flowers[k]) : double.negativeInfinity,
         );
         if (blooms[k] != at) {
           blooms[k] = at;
@@ -322,10 +322,19 @@ class GardenPainter extends CustomPainter {
     for (var i = 0; i < l.flowers.length; i++) {
       at(cell(l.flowers[i]), () => plant(i));
     }
+    for (final (p, type) in l.hazards) {
+      at(cell(p), () => hazard(p, type));
+    }
     // The resting sky waits faintly on its side of the board, so players can
     // see where its light will come from after a switch.
     if (l.moon != 0) {
-      final other = (bits: s.bits, grown: s.grown, night: !s.night);
+      final other = (
+        bits: s.bits,
+        grown: s.grown,
+        night: !s.night,
+        awake: s.awake,
+        failed: 0,
+      );
       final rest = emitter(l, other, false);
       c.saveLayer(
         Rect.fromCircle(center: rest, radius: 40),
@@ -337,6 +346,7 @@ class GardenPainter extends CustomPainter {
       c.restore();
     }
     for (final wet in [true, false]) {
+      if (wet && !l.needsWater) continue;
       final source = emitter(l, s, wet);
       final color = wet ? blue : ray;
       glow(source, 46, color);
@@ -540,6 +550,129 @@ class GardenPainter extends CustomPainter {
     }
   }
 
+  void hazard(int p, Hazard type) {
+    final lit = motion.reached(false, p, t);
+    final wet = motion.reached(true, p, t);
+    final lost = s.failed == p && flow.value == 1;
+    final wave = math.sin(pulse.value * 2 * math.pi);
+    const scarlet = Color(0xffff5261);
+    if (lost) {
+      glow(Offset.zero, 63, scarlet);
+      circle(Offset.zero, 43, ink);
+      c.drawCircle(Offset.zero, 43 + 2 * wave, line(scarlet, 5));
+    } else {
+      circle(Offset.zero, 36, ink.withAlpha(210));
+    }
+    switch (type) {
+      case Hazard.frost:
+        // Six faceted ice petals with a star of dark veins.
+        final edge = lost ? scarlet : const Color(0xff8ae4ef);
+        for (var i = 0; i < 6; i++) {
+          c.rotate(math.pi / 3);
+          final petal = Path()
+            ..moveTo(0, -37)
+            ..lineTo(12, -17)
+            ..lineTo(0, -4)
+            ..lineTo(-12, -17)
+            ..close();
+          c.drawPath(
+            petal,
+            shade(const Rect.fromLTWH(-12, -37, 24, 31), Colors.white, edge),
+          );
+          c.drawPath(petal, line(ink, 2));
+          c.drawLine(
+            const Offset(0, -10),
+            const Offset(0, -24),
+            line(const Color(0xff36768b), 2.5),
+          );
+        }
+        circle(Offset.zero, 10, edge);
+        circle(Offset.zero, 6, ink);
+        break;
+      case Hazard.poison:
+        // A toothed corolla and a skull distinguish this from a pink bud.
+        for (var i = 0; i < 8; i++) {
+          c.rotate(math.pi / 4);
+          c.drawPath(
+            Path()
+              ..moveTo(-12, -13)
+              ..quadraticBezierTo(-18, -26, 0, -39)
+              ..lineTo(10, -14)
+              ..close(),
+            shade(
+              const Rect.fromLTWH(-14, -36, 28, 26),
+              scarlet,
+              const Color(0xff8e153e),
+            ),
+          );
+        }
+        circle(Offset.zero, 21, const Color(0xff540e2f));
+        circle(const Offset(0, -3), 13, cream);
+        pill(const Rect.fromLTWH(-8, 3, 16, 12), 3, fill(cream));
+        for (final side in [-1.0, 1.0]) {
+          circle(Offset(6 * side, -4), 4.5, ink);
+          c.drawLine(Offset(3 * side, 11), Offset(3 * side, 15), line(ink, 2));
+        }
+        for (final water in [false, true]) {
+          if (water ? wet : lit)
+            at(Offset(water ? 26 : -26, -26), () {
+              circle(Offset.zero, 14, ink);
+              c.scale(.52);
+              symbol(water, s.night);
+            });
+        }
+        break;
+      case Hazard.butterfly:
+        final awake =
+            !lost && (flow.value == 1 || lit ? s.awake : motion.before.awake);
+        for (final side in [-1.0, 1.0]) {
+          c.save();
+          c.scale(side * (awake ? 1 + .09 * wave : .58), 1);
+          c.drawLine(
+            const Offset(0, -11),
+            const Offset(12, -26),
+            line(cream, 2),
+          );
+          circle(const Offset(12, -26), 3, cream);
+          final wing = Path()
+            ..moveTo(2, 4)
+            ..cubicTo(12, -31, 46, -39, 35, -10)
+            ..quadraticBezierTo(33, -2, 23, 1)
+            ..cubicTo(43, 21, 12, 35, 2, 10)
+            ..close();
+          c.drawPath(
+            wing,
+            shade(
+              const Rect.fromLTWH(0, -25, 35, 50),
+              awake ? const Color(0xfffff1a0) : const Color(0xffd5baff),
+              awake ? const Color(0xffff883a) : const Color(0xff7752bc),
+            ),
+          );
+          c.drawPath(wing, line(cream, 2));
+          circle(const Offset(25, -12), 6, ink);
+          circle(const Offset(25, -12), 3, cream);
+          circle(const Offset(18, 13), 4, ink);
+          c.restore();
+        }
+        c.drawLine(const Offset(0, -10), const Offset(0, 17), line(ink, 10));
+        c.drawLine(const Offset(0, -10), const Offset(0, 15), line(cream, 5));
+        if (!awake) {
+          at(Offset(25, -27 + 2 * wave), () {
+            circle(Offset.zero, 16, ink);
+            c.drawPath(
+              Path()
+                ..moveTo(-6, -7)
+                ..lineTo(6, -7)
+                ..lineTo(-6, 7)
+                ..lineTo(6, 7),
+              line(cream, 4),
+            );
+          });
+        }
+        break;
+    }
+  }
+
   void plant(int k) {
     final p = l.flowers[k], moon = l.moonBud(k);
     // A flower that bloomed this move stays a bud until both streams reach it.
@@ -620,23 +753,33 @@ class GardenPainter extends CustomPainter {
         c.drawOval(r, shade(r, cream, tint));
         c.restore();
       }
-      for (final wet in [false, true]) {
+      for (final wet in [false, if (l.needsWater) true]) {
         final ok = motion.reached(wet, p, t) && (wet || moon == s.night);
-        at(Offset(wet ? 25 : -25, -27), () {
-          circle(Offset.zero, 16, ink);
-          if (ok) {
-            c.drawPath(
-              Path()
-                ..moveTo(-8, 0)
-                ..lineTo(-2, 6)
-                ..lineTo(8, -6),
-              line(const Color(0xffb1ff9a), 4),
-            );
-          } else {
-            c.scale(.56);
-            symbol(wet, moon);
-          }
-        });
+        at(
+          Offset(
+            !l.needsWater
+                ? 0
+                : wet
+                ? 25
+                : -25,
+            -27,
+          ),
+          () {
+            circle(Offset.zero, 16, ink);
+            if (ok) {
+              c.drawPath(
+                Path()
+                  ..moveTo(-8, 0)
+                  ..lineTo(-2, 6)
+                  ..lineTo(8, -6),
+                line(const Color(0xffb1ff9a), 4),
+              );
+            } else {
+              c.scale(.56);
+              symbol(wet, moon);
+            }
+          },
+        );
       }
     }
   }
@@ -688,7 +831,7 @@ mixin Playback<T extends StatefulWidget> on TickerProviderStateMixin<T> {
       if (t < (motion.blooms[k] ?? 0)) continue;
       _pending.remove(k);
       growth[k].forward(from: 0);
-      if (!l.won(state)) {
+      if (state.failed == 0 && !l.won(state)) {
         audio?.play(Cue.bloom);
         HapticFeedback.lightImpact();
       }
@@ -700,6 +843,7 @@ mixin Playback<T extends StatefulWidget> on TickerProviderStateMixin<T> {
       growth[k].forward(from: 0);
     }
     _pending.clear();
+    if (state.failed != 0) HapticFeedback.heavyImpact();
     if (!_waiting) return;
     _waiting = false;
     _finish(instant: false);
@@ -738,6 +882,8 @@ mixin Playback<T extends StatefulWidget> on TickerProviderStateMixin<T> {
       motion = Motion.still(l, state);
       if (won) {
         _finish(instant: true);
+      } else if (state.failed != 0) {
+        HapticFeedback.heavyImpact();
       } else if (fresh != 0) {
         audio?.play(Cue.bloom);
         HapticFeedback.lightImpact();
@@ -812,22 +958,48 @@ mixin Playback<T extends StatefulWidget> on TickerProviderStateMixin<T> {
               ),
             ),
           ),
-          for (final (i, p) in l.controls.indexed)
+          for (final (p, type) in l.hazards)
             Positioned(
               left: (pad + cell(p).dx - 50) * unit,
               top: (topPad + cell(p).dy - 50) * unit,
               width: 100 * unit,
               height: 100 * unit,
               child: Semantics(
-                button: true,
-                label: describe(i, p, hint),
-                child: GestureDetector(
-                  key: ValueKey('$key$i'),
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => onTap(i),
+                label: '${type.label} at row ${p ~/ 10}, column ${p % 10}',
+                child: Tooltip(
+                  triggerMode: TooltipTriggerMode.tap,
+                  message: switch (type) {
+                    Hazard.frost => 'Keep the frost flower out of sunlight.',
+                    Hazard.poison =>
+                      'Never bring light and water here together.',
+                    Hazard.butterfly =>
+                      state.awake && state.failed != p
+                          ? (l.moon == 0
+                                ? 'Awake. Water can pass.'
+                                : 'Awake. Moonlight puts it to sleep.')
+                          : 'Asleep. Send sunlight before water.',
+                  },
+                  child: const SizedBox.expand(),
                 ),
               ),
             ),
+          if (state.failed == 0)
+            for (final (i, p) in l.controls.indexed)
+              Positioned(
+                left: (pad + cell(p).dx - 50) * unit,
+                top: (topPad + cell(p).dy - 50) * unit,
+                width: 100 * unit,
+                height: 100 * unit,
+                child: Semantics(
+                  button: true,
+                  label: describe(i, p, hint),
+                  child: GestureDetector(
+                    key: ValueKey('$key$i'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => onTap(i),
+                  ),
+                ),
+              ),
         ],
       ),
     );

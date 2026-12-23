@@ -9,37 +9,30 @@ import 'pond.dart';
 
 // One rule per page, each with a tiny board the player solves. The last
 // page has no board and explains stars and help.
-typedef Lesson = ({String title, String text, Grove? grove});
+typedef Lesson = ({int from, String title, String text, Grove? grove});
 
-const lessons = <Lesson>[
+final lessons = <Lesson>[
   (
+    from: 1,
     title: 'Bend the light',
     text:
-        'A bud blooms when sunlight and water reach it together. '
-        'Tap the gold mirror to send the light to the bud.',
-    grove: Grove('Lesson mirror', 3, 2, 0, 2, [22], 1, [12], 0, [], 1, 1),
+        'Tap the gold mirror to send sunlight toward the pink bud. Take as many moves as you need.',
+    grove: const Grove('Lesson mirror', 3, 2, 0, 0, [22], 1, [12], 0, [], 1, 1),
   ),
   (
-    title: 'Steer the water',
-    text:
-        'Blue valves turn water the same way. Light passes them, and water '
-        'passes mirrors. Tap the valve.',
-    grove: Grove('Lesson valve', 3, 2, 0, 2, [22], 0, [23], 0, [], 1, 1),
-  ),
-  (
+    from: 1,
     title: 'Open flowers',
     text:
-        'An open flower lets water through and splits light three ways. '
-        'Bring water to the first bud and watch where both streams go.',
-    grove: Grove(
+        'An open flower splits sunlight three ways. Light the first bud and watch the others open.',
+    grove: const Grove(
       'Lesson flowers',
       3,
       2,
       0,
-      1,
-      [31, 32],
       0,
-      [22, 12],
+      [21],
+      1,
+      [11, 13, 33],
       0,
       [],
       1,
@@ -47,52 +40,98 @@ const lessons = <Lesson>[
     ),
   ),
   (
-    title: 'Day and night',
+    from: 7,
+    title: 'Frost flowers',
     text:
-        'Pink buds open in sunlight, lilac buds in moonlight. '
-        'Switch to night, then back to day.',
-    grove: Grove('Lesson sky', 3, 1, 3, 2, [], 0, [32, 12], 1, [], 0, 2),
-  ),
-  (
-    title: 'Vines',
-    text:
-        'A vine joins two dials, so they always turn together. '
-        'Tap either end.',
-    grove: Grove(
-      'Lesson vine',
+        'White petals wilt in sunlight. Turn the center mirror toward the pink bud and keep the frost flower in shade.',
+    grove: const Grove(
+      'Lesson frost',
       3,
-      1,
+      2,
       0,
-      1,
-      [13, 31],
-      1,
-      [33],
+      0,
+      [22, 32],
+      2,
+      [12],
       0,
       [],
+      3,
+      1,
+      frost: [31],
+    ),
+  ),
+  (
+    from: 19,
+    title: 'Vines',
+    text: 'A vine joins two dials. Tap either end to turn both.',
+    grove: const Grove(
+      'Lesson vine',
+      3,
       2,
+      0,
+      0,
+      [21, 11],
+      2,
+      [13],
+      0,
+      [],
+      3,
       1,
       links: [(0, 1)],
     ),
   ),
   (
+    from: 31,
+    title: 'Steer the water',
+    text:
+        'From level 31, buds need light and water together. Turn the blue valve. Water passes through open flowers.',
+    grove: const Grove('Lesson valve', 3, 2, 0, 2, [22], 0, [23], 0, [], 1, 1),
+  ),
+  (
+    from: 37,
+    title: 'Poison flowers',
+    text:
+        'Red poison flowers can take light or water alone. If both meet there, the garden withers.',
+    grove: groves[36],
+  ),
+  (
+    from: 43,
+    title: 'Sleeping butterflies',
+    text:
+        'Send sunlight first. When the wings turn gold, water can pass. The butterfly stays awake when you turn the light away.',
+    grove: groves[42],
+  ),
+  (
+    from: 56,
+    title: 'Day and night',
+    text:
+        'Lilac buds need moonlight. Pink buds need sun. Switch to night, then back to day. Moonlight also puts butterflies to sleep.',
+    grove: const Grove('Lesson sky', 3, 1, 3, 2, [], 0, [32, 12], 1, [], 0, 2),
+  ),
+  (
+    from: 1,
     title: 'Stars and help',
     text:
-        'Every grove has a par: the fewest moves that open every bud. '
-        'Better results earn more coins for the shop.',
+        'Moves are unlimited. Par is the fewest safe moves that open every bud. Better results earn more coins.',
     grove: null,
   ),
 ];
+
+List<Lesson> lessonsFor(int level) =>
+    lessons.where((lesson) => lesson.from <= level).toList();
 
 // Shows the tutorial. Completes when the player closes it or finishes.
 Future<void> openTutorial(
   BuildContext context, {
   required Palette palette,
+  required int level,
   GardenAudio? audio,
   String finish = 'Got it',
 }) => Navigator.of(context).push(
   MaterialPageRoute<void>(
     fullscreenDialog: true,
-    builder: (_) => Tutorial(palette: palette, audio: audio, finish: finish),
+    builder: (_) =>
+        Tutorial(level: level, palette: palette, audio: audio, finish: finish),
   ),
 );
 
@@ -101,7 +140,9 @@ class Tutorial extends StatefulWidget {
   final GardenAudio? audio;
   // Label of the button on the last page.
   final String finish;
+  final int level;
   const Tutorial({
+    this.level = 1,
     super.key,
     required this.palette,
     this.audio,
@@ -112,6 +153,7 @@ class Tutorial extends StatefulWidget {
 }
 
 class _TutorialState extends State<Tutorial> {
+  late final lessons = lessonsFor(widget.level);
   int page = 0;
   bool solved = false, night = false;
   Lesson get lesson => lessons[page];
@@ -316,10 +358,13 @@ class _TutorialState extends State<Tutorial> {
                                 minimumSize: const Size(0, 52),
                                 backgroundColor: ready ? gold : panel,
                                 foregroundColor: ready ? ink : cream,
-                                textStyle: const TextStyle(
-                                  fontSize: 17,
-                                  fontWeight: FontWeight.w700,
-                                ),
+                                textStyle: Theme.of(context)
+                                    .textTheme
+                                    .labelLarge
+                                    ?.copyWith(
+                                      fontSize: 17,
+                                      fontWeight: FontWeight.w700,
+                                    ),
                               ),
                               onPressed: last
                                   ? () => Navigator.pop(context)
@@ -403,7 +448,7 @@ class _PracticeState extends State<Practice>
   void wait() {
     nudge?.cancel();
     hint = null;
-    if (l.won(state)) return;
+    if (state.failed != 0 || l.won(state)) return;
     void reveal() => hint = l.solve(state)?.firstOrNull;
     if (widget.eager) {
       reveal();
@@ -421,7 +466,7 @@ class _PracticeState extends State<Practice>
   }
 
   void turn(int i) {
-    if (l.won(state)) return;
+    if (state.failed != 0 || l.won(state)) return;
     setState(() {
       final previous = state;
       flush();
@@ -452,6 +497,7 @@ class _PracticeState extends State<Practice>
   }
 
   String get status {
+    if (state.failed != 0) return 'Garden withered. Try again.';
     if (done) return 'Lovely! Tap Next.';
     if (hint == null) return '';
     if (hint == l.phase) return 'Tap the glowing sky button.';
@@ -495,7 +541,7 @@ class _PracticeState extends State<Practice>
                         ? gold
                         : const Color(0xffd4c9ff),
                     foregroundColor: ink,
-                    textStyle: const TextStyle(
+                    textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
                       fontSize: 17,
                       fontWeight: FontWeight.w700,
                     ),
