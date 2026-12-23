@@ -4,6 +4,7 @@ set -euo pipefail
 if [[ ${1:-} == --help ]]; then
   echo 'Usage: scripts/install-iphone.sh [--build-only]'
   echo 'Set BLOOMFLOW_DEVICE_ID or BLOOMFLOW_TEAM_ID to override the defaults.'
+  echo 'Set BLOOMFLOW_PLAYTEST=true to install with all levels open and unlimited coins.'
   exit 0
 fi
 if [[ $# -gt 1 || ( $# -eq 1 && $1 != --build-only ) ]]; then
@@ -21,7 +22,8 @@ command -v flutter >/dev/null || { echo 'Flutter needs to be on your PATH.' >&2;
 command -v xcodebuild >/dev/null || { echo 'Xcode is required.' >&2; exit 1; }
 
 echo 'Preparing Flutter for iOS…'
-flutter build ios --release --no-codesign --config-only --target lib/main.dart
+flutter build ios --release --no-codesign --config-only --target lib/main.dart \
+  --dart-define=BLOOMFLOW_PLAYTEST="${BLOOMFLOW_PLAYTEST:-false}"
 
 echo 'Building and signing Bloom Flow…'
 xcodebuild -workspace ios/Runner.xcworkspace -scheme Runner \

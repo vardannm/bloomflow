@@ -1,6 +1,9 @@
 import 'dart:collection';
 
 part 'levels.dart';
+part 'grove_expansion.dart';
+
+const grovesPerChapter = 6;
 
 // Cells are row * 10 + column. Border emitters occupy row/column 0 or n+1.
 

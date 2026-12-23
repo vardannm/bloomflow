@@ -289,7 +289,7 @@ const groves = [
     9,
     3,
     links: [(1, 3)],
-    tip: 'A vine joins two mirrors. Tap either end to turn both.',
+    tip: 'Find the mirrors marked 1. Tap either to turn both.',
   ),
   Grove(
     'Twin tendrils',
@@ -1147,4 +1147,5 @@ const groves = [
     links: [(4, 8), (2, 7), (3, 6)],
     butterfly: 35,
   ),
+  ..._expansion,
 ];

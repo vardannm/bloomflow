@@ -6,6 +6,7 @@ import 'grove.dart';
 const dailyPrizes = [20, 25, 30, 35, 40, 50, 80];
 const themePrices = [0, 60, 100, 150];
 const guidePrice = 25;
+const playtest = bool.fromEnvironment('BLOOMFLOW_PLAYTEST');
 
 int calendarDay(DateTime date) => DateTime.utc(
   date.year,
@@ -27,6 +28,9 @@ class Progress {
   static const key = 'garden.v1', version = 3;
   // The old campaign used different boards, even for some shared names.
   String? _previousCampaign;
+  static const saveKey = playtest ? '$key.playtest' : key;
+  bool canAfford(int price) => playtest || coins >= price;
+
   int coins = 0, theme = 0, guides = 0, day = 0, claims = 0;
   int? lastDay, active;
   // assisted: a hint or guide was used in the current attempt.
@@ -40,7 +44,7 @@ class Progress {
   final hinted = <int>{};
 
   static Progress read(SharedPreferences storage) {
-    final raw = storage.getString(key);
+    final raw = storage.getString(saveKey);
     if (raw == null) return Progress(storage);
     try {
       final data = jsonDecode(raw) as Map<String, dynamic>;
@@ -49,7 +53,7 @@ class Progress {
       return progress;
     } catch (_) {
       // Keep the unreadable save aside and start fresh instead of crashing.
-      storage.setString('$key.unreadable', raw);
+      storage.setString('$saveKey.unreadable', raw);
       return Progress(storage);
     }
   }
@@ -108,14 +112,14 @@ class Progress {
     if (_storage == null) return true;
     if (_previousCampaign != null) {
       if (!await _storage.setString(
-        '$key.previousCampaign',
+        '$saveKey.previousCampaign',
         _previousCampaign!,
       ))
         return false;
       _previousCampaign = null;
     }
     return _storage.setString(
-      key,
+      saveKey,
       jsonEncode({
         'version': version,
         'coins': coins,
@@ -140,7 +144,7 @@ class Progress {
   }
 
   bool unlocked(int i) =>
-      i < 6 || best.containsKey(i - 1) || best.containsKey(i);
+      playtest || i < 6 || best.containsKey(i - 1) || best.containsKey(i);
   int get next {
     if (active != null) return active!;
     for (var i = 0; i < groves.length; i++) {
@@ -264,16 +268,16 @@ class Progress {
 
   void useTheme(int i) {
     if (!owned.contains(i)) {
-      if (coins < themePrices[i]) return;
-      coins -= themePrices[i];
+      if (!canAfford(themePrices[i])) return;
+      if (!playtest) coins -= themePrices[i];
       owned.add(i);
     }
     theme = i;
   }
 
   void buyGuide() {
-    if (coins < guidePrice) return;
-    coins -= guidePrice;
+    if (!canAfford(guidePrice)) return;
+    if (!playtest) coins -= guidePrice;
     guides++;
   }
 }
